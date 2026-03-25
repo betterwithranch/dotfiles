@@ -1,0 +1,5 @@
+{
+  "name": "planbuild",
+  "version": "1.0.0",
+  "description": "Supervisor workflow for AI-driven engineering with architect, planner, builder, reviewer, and tester roles"
+}

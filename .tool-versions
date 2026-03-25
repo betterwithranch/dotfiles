@@ -2,3 +2,6 @@ ruby 3.1.7
 nodejs 24.12.0
 python 3.11.10
 terraform 1.12.2
+local nodejs 24.12.2
+global nodejs 24.12.0
+home nodejs 24.12.0

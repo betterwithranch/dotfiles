@@ -1,6 +1,7 @@
 .app-store
 .aws/credentials
 .bash_history
+.bun/install/cache
 .bundle
 .cache
 .cagent

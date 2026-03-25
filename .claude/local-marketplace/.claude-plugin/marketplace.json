@@ -1,0 +1,15 @@
+{
+  "name": "local-plugins",
+  "description": "Local plugins for personal workflows",
+  "owner": {
+    "name": "Craig Israel"
+  },
+  "plugins": [
+    {
+      "name": "planbuild",
+      "source": "./plugins/planbuild",
+      "description": "Supervisor workflow for AI-driven engineering with architect, planner, builder, reviewer, and tester roles",
+      "version": "1.0.0"
+    }
+  ]
+}
