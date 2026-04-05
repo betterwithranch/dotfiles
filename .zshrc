@@ -69,6 +69,11 @@ autoload -U edit-command-line
 bindkey -M vicmd v edit-command-line
 set -o vi
 
+fix-ghostty(){
+  rm -rf ~/Library/Saved\ Application\ State/com.mitchellh.ghostty.savedState
+  echo "Ghostty saved state cleared. Relaunch Ghostty now."
+}
+
 dcleanup(){
   echo "removing containers"
     docker rm -v $(docker ps --filter status=exited -q 2>/dev/null) 2>/dev/null
@@ -163,8 +168,45 @@ load_claude_env() {
   fi
 }
 
-# Auto-load .env.claude when starting claude
+# 1. The Core Function
 claude() {
+  # Set defaults if nothing is specified
+  : "${CLAUDE_BACKEND:=bedrock}" 
+
+  if [ "$CLAUDE_BACKEND" = "ollama" ]; then
+    export ENABLE_TOOL_SEARCH=true
+    export CLAUDE_CODE_DISABLE_LOGIN=true
+    export ANTHROPIC_BASE_URL="http://localhost:1234"
+    export ANTHROPIC_AUTH_TOKEN=lmstudio
+#    export CLAUDE_CODE_API_KEY="ollama"
+    unset ANTHROPIC_API_KEY
+ #   export CLAUDE_CODE_MODEL="qwen-128k"
+ #   export CLAUDE_CODE_SUBAGENT_MODEL="qwen-128k"
+ #   export ANTHROPIC_DEFAULT_HAIKU_MODEL="qwen-128k"
+ #   export ANTHROPIC_DEFAULT_SONNET_MODEL="qwen-128k"
+ #   export ANTHROPIC_DEFAULT_OPUS_MODEL="qwen-128k"
+ #   export ANTHROPIC_MODEL="qwen-128k"
+    unset CLAUDE_CODE_USE_BEDROCK
+    echo "🚀 Mode: Local Ollama (Qwen 32B)"
+  elif [ "$CLAUDE_BACKEND" = "mlx" ]; then
+    export CLAUDE_CODE_DISABLE_LOGIN=true
+    export ANTHROPIC_BASE_URL="http://localhost:7080"
+    export CLAUDE_CODE_API_KEY="mlx"
+    unset ANTHROPIC_API_KEY
+    unset CLAUDE_CODE_USE_BEDROCK
+    export ANTHROPIC_MODEL="deepseek-r1-70b"
+    export CLAUDE_CODE_MODEL="deepseek-r1-70b"
+    export CLAUDE_CODE_SUBAGENT_MODEL="deepseek-r1-70b"
+    echo "🧠 Mode: Local MLX (DeepSeek 70B)"
+  else
+    unset ANTHROPIC_BASE_URL ANTHROPIC_API_KEY CLAUDE_CODE_DISABLE_LOGIN
+    export CLAUDE_CODE_USE_BEDROCK=true
+    export AWS_REGION="us-west-2"
+    export AWS_PROFILE="sanctum"
+    echo "☁️  Mode: AWS Bedrock $ANTHROPIC_MODEL"
+  fi
+
+  # Now load project-specific envs (Bugsnag, etc.)
   load_claude_env
   local logfire_token
   if command -v op >/dev/null 2>&1; then
@@ -174,12 +216,16 @@ claude() {
     CLAUDE_CODE_ENABLE_TELEMETRY=1 \
     OTEL_EXPORTER_OTLP_HEADERS="Authorization=$logfire_token" \
     OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=local,machine=$(scutil --get LocalHostName 2>/dev/null)" \
-    command claude "$@"
+    command claude --plugin-dir "$HOME/dev/planbuild" "$@"
   else
-    command claude "$@"
+    command claude --plugin-dir "$HOME/dev/planbuild" "$@"
   fi
 }
-ENABLE_TOOL_SEARCH=true
+
+# 2. Simplified Aliases
+alias claude-ollama='CLAUDE_BACKEND=ollama claude'
+alias claude-mlx='CLAUDE_BACKEND=mlx claude'
+alias claude-bedrock='CLAUDE_BACKEND=bedrock claude'
 
 # Enable task autocompletion
 if type task &>/dev/null; then
@@ -192,3 +238,8 @@ if command -v tmux >/dev/null 2>&1; then
     tmux attach || tmux new
   fi
 fi
+
+# Added by LM Studio CLI (lms)
+export PATH="$PATH:/Users/craigisrael/.lmstudio/bin"
+# End of LM Studio CLI section
+
