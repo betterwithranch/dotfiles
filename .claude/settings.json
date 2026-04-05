@@ -21,6 +21,7 @@
       "Bash(gh pr checks:*)",
       "Bash(gh pr view:*)",
       "Bash(gh pr diff:*)",
+      "Bash(gh pr checkout:*)",
       "Bash(gh run list:*)",
       "Bash(gh run view:*)",
       "Bash(tree:*)",
@@ -42,9 +43,11 @@
       "Bash(docker compose:*)",
       "Bash(docker inspect:*)",
       "Bash(docker stats:*)",
+      "Bash(task -a *)",
       "Bash(task list:*)",
       "Bash(task backend:test_*:*)",
       "Bash(~/.claude/skills/test-troubleshooter/scripts/batch_test_runner.py:*)",
+      "Bash(*setup-ralph-loop.sh*)",
       "Bash(sed -n '*' *)",
       "Bash(sort:*)",
       "Bash(tr:*)",
@@ -102,17 +105,30 @@
     ]
   },
   "hooks": {
-    "SessionStart": [
+    "PreToolUse": [
       {
-        "matcher": "startup|resume",
+        "matcher": "Bash",
         "hooks": [
           {
             "type": "command",
-            "command": "~/.claude/hooks/check-chrome-debug-on-start.py"
+            "command": "~/.claude/hooks/block-cd.py"
           }
         ]
       }
     ],
+    "Stop": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/ralph-loop-debug.sh",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionStart": [],
     "SessionEnd": [
       {
         "matcher": "",
@@ -177,9 +193,9 @@
     "pyright-lsp@claude-plugins-official": true,
     "code-simplifier@claude-plugins-official": true,
     "lua-lsp@claude-plugins-official": true,
-    "ralph-loop@claude-plugins-official": true,
     "ruby-lsp@claude-plugins-official": true,
-    "planbuild@local-plugins": true
+    "planbuild@local-plugins": true,
+    "ralph-loop@claude-plugins-official": true
   },
   "extraKnownMarketplaces": {
     "local-plugins": {
