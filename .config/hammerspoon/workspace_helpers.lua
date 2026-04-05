@@ -117,12 +117,23 @@ local function listChromeProcesses()
 end
 
 local function chromeProfilePIDs(profileDir)
-	local wanted = "profile-directory=" .. profileDir
 	local pids = {}
 
-	for _, proc in ipairs(listChromeProcesses()) do
-		if proc.args:find(wanted, 1, true) then
-			table.insert(pids, proc.pid)
+	if profileDir == "Default" then
+		-- Default profile runs without --profile-directory flag
+		for _, proc in ipairs(listChromeProcesses()) do
+			if not proc.args:find("profile%-directory=", 1, false)
+				and proc.args:find("Google Chrome", 1, true)
+				and not proc.args:find("Helper", 1, true) then
+				table.insert(pids, proc.pid)
+			end
+		end
+	else
+		local wanted = "profile-directory=" .. profileDir
+		for _, proc in ipairs(listChromeProcesses()) do
+			if proc.args:find(wanted, 1, true) then
+				table.insert(pids, proc.pid)
+			end
 		end
 	end
 
@@ -223,7 +234,7 @@ end
 function H.openChromeProfileOnSpace(profile, spaceID)
 	local dir = resolveChromeProfile(profile)
 
-	if moveExistingWindowsToSpace(dir, spaceID) then
+	if focusWindowsOnSpace(dir, spaceID) then
 		return true
 	end
 
