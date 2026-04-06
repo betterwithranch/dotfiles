@@ -83,12 +83,28 @@ defaults write NSGlobalDomain ApplePressAndHoldEnabled -bool false
 defaults write com.apple.AppleMultitouchTrackpad Clicking -bool true
 defaults write NSGlobalDomain com.apple.mouse.tapBehavior -int 1
 
-# Desktop switching shortcuts
-# add 79 and 80 to disable arrow switching
+# Enable desktop switching shortcuts (Ctrl+1 through Ctrl+4)
+# key_codes: 1=18, 2=19, 3=20, 4=21; char_codes: 1=49, 2=50, 3=51, 4=52
+# modifier 262144 = control
+plist=~/Library/Preferences/com.apple.symbolichotkeys.plist
+declare -A desktop_keys=(
+  [118]="49 18"   # Ctrl+1 → Desktop 1
+  [119]="50 19"   # Ctrl+2 → Desktop 2
+  [120]="51 20"   # Ctrl+3 → Desktop 3
+  [121]="52 21"   # Ctrl+4 → Desktop 4
+)
 for id in 118 119 120 121; do
+  read char_code key_code <<< "${desktop_keys[$id]}"
   /usr/libexec/PlistBuddy \
-    -c "Set :AppleSymbolicHotKeys:$id:enabled false" \
-    ~/Library/Preferences/com.apple.symbolichotkeys.plist 2>/dev/null
+    -c "Delete :AppleSymbolicHotKeys:$id" "$plist" 2>/dev/null
+  /usr/libexec/PlistBuddy \
+    -c "Add :AppleSymbolicHotKeys:$id:enabled bool true" \
+    -c "Add :AppleSymbolicHotKeys:$id:value:type string standard" \
+    -c "Add :AppleSymbolicHotKeys:$id:value:parameters array" \
+    -c "Add :AppleSymbolicHotKeys:$id:value:parameters:0 integer $char_code" \
+    -c "Add :AppleSymbolicHotKeys:$id:value:parameters:1 integer $key_code" \
+    -c "Add :AppleSymbolicHotKeys:$id:value:parameters:2 integer 262144" \
+    "$plist"
 done
 
 killall Dock

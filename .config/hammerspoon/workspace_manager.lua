@@ -9,16 +9,13 @@ local workspacePath = os.getenv("HOME") .. "/.config/hammerspoon/workspaces/"
 
 local spaceMap = {}
 
-local function getWorkspace(name)
-	return workspaces[name]
-end
-
-local function getWorkspaceSpace(ws)
-	if not ws then
-		return nil
+local function getWorkspaceForSpace(spaceID)
+	for name, ws in pairs(workspaces) do
+		if spaceMap[ws.spaceIndex] == spaceID then
+			return name, ws
+		end
 	end
-
-	return spaceMap[ws.spaceIndex]
+	return nil, nil
 end
 
 --------------------------------------------------
@@ -70,87 +67,28 @@ function M.loadWorkspaces()
 end
 
 --------------------------------------------------
--- Switch workspace
+-- Reactive workspace sync (triggered by watcher)
 --------------------------------------------------
 
-function M.switchWorkspace(name)
-	local ws = getWorkspace(name)
+local lastSyncedSpace = nil
 
-	if not ws then
-		print("Workspace not found:", name)
+local function syncWorkspace()
+	local currentSpace = hs.spaces.focusedSpace()
+
+	if currentSpace == lastSyncedSpace then
 		return
 	end
 
-	local space = getWorkspaceSpace(ws)
+	lastSyncedSpace = currentSpace
 
-	if not space then
-		print("Space not found for workspace:", name)
+	local name, ws = getWorkspaceForSpace(currentSpace)
+
+	if not ws then
 		return
 	end
 
 	hs.alert.show(ws.icon .. " " .. ws.name)
-
-	local function doSwitch()
-		hs.spaces.gotoSpace(space)
-
-		-- Focus a window on the target space
-		hs.timer.doAfter(0.3, function()
-			local spaceWins = hs.spaces.windowsForSpace(space)
-			if not spaceWins then return end
-
-			for _, winID in ipairs(spaceWins) do
-				local win = hs.window.get(winID)
-				if win and win:isVisible() then
-					win:focus()
-					return
-				end
-			end
-		end)
-
-		helpers.ensureWorkspaceApps(ws, space)
-	end
-
-	-- Wait for modifiers to be released before switching,
-	-- otherwise macOS shows Mission Control overview
-	local mods = hs.eventtap.checkKeyboardModifiers()
-	if mods.ctrl or mods.alt or mods.cmd or mods.shift then
-		local tap
-		tap = hs.eventtap.new({ hs.eventtap.event.types.flagsChanged }, function(event)
-			local flags = event:getFlags()
-			if not (flags.ctrl or flags.alt or flags.cmd or flags.shift) then
-				tap:stop()
-				doSwitch()
-			end
-			return false
-		end)
-		tap:start()
-	else
-		doSwitch()
-	end
-end
-
-function M.openChromeWorkspace(name)
-	local ws = getWorkspace(name)
-
-	if not ws then
-		print("Workspace not found:", name)
-		return
-	end
-
-	if not ws.chromeProfile then
-		print("Workspace has no chrome profile:", name)
-		return
-	end
-
-	local space = getWorkspaceSpace(ws)
-
-	if not space then
-		print("Space not found for workspace:", name)
-		return
-	end
-
-	hs.alert.show((ws.icon or "•") .. " " .. ws.name .. " Chrome")
-	helpers.openChromeProfileOnSpace(ws.chromeProfile, space)
+	helpers.ensureWorkspaceApps(ws)
 end
 
 --------------------------------------------------
@@ -166,98 +104,16 @@ function M.workspaceHealth()
 end
 
 --------------------------------------------------
--- Dynamic hotkeys
---------------------------------------------------
-
-function M.bindHotkeys()
-	for name, ws in pairs(workspaces) do
-		if ws.hotkey then
-			hs.hotkey.bind(ws.hotkey.modifiers, ws.hotkey.key, function()
-				M.switchWorkspace(name)
-			end)
-
-			print(
-				"Workspace hotkey: "
-					.. table.concat(ws.hotkey.modifiers, "+")
-					.. "+"
-					.. ws.hotkey.key
-					.. " → "
-					.. ws.name
-			)
-		end
-	end
-
-	------------------------------------------------
-	-- cycling shortcuts
-	------------------------------------------------
-
-	hs.hotkey.bind({ "ctrl" }, "tab", function()
-		M.nextWorkspace()
-	end)
-
-	hs.hotkey.bind({ "ctrl", "shift" }, "tab", function()
-		M.previousWorkspace()
-	end)
-end
-
---------------------------------------------------
--- Next workspace
---------------------------------------------------
-
-function M.nextWorkspace()
-	local currentSpace = hs.spaces.focusedSpace()
-
-	for i, name in ipairs(workspaceOrder) do
-		local ws = workspaces[name]
-
-		if ws and spaceMap[ws.spaceIndex] == currentSpace then
-			local nextIndex = i + 1
-
-			if nextIndex > #workspaceOrder then
-				nextIndex = 1
-			end
-
-			M.switchWorkspace(workspaceOrder[nextIndex])
-
-			return
-		end
-	end
-end
-
---------------------------------------------------
--- Previous workspace
---------------------------------------------------
-
-function M.previousWorkspace()
-	local currentSpace = hs.spaces.focusedSpace()
-
-	for i, name in ipairs(workspaceOrder) do
-		local ws = workspaces[name]
-
-		if ws and spaceMap[ws.spaceIndex] == currentSpace then
-			local prevIndex = i - 1
-
-			if prevIndex < 1 then
-				prevIndex = #workspaceOrder
-			end
-
-			M.switchWorkspace(workspaceOrder[prevIndex])
-
-			return
-		end
-	end
-end
-
---------------------------------------------------
--- Menu bar indicator
+-- Menu bar indicator + reactive watcher
 --------------------------------------------------
 
 local menuBar = nil
+local syncTimer = nil
 
 function M.startMenuIndicator()
 	menuBar = hs.menubar.new(true, "A_workspace")
 
-	local function update()
+	local function updateMenuBar()
 		local currentSpace = hs.spaces.focusedSpace()
 
 		for name, ws in pairs(workspaces) do
@@ -270,10 +126,16 @@ function M.startMenuIndicator()
 		menuBar:setTitle("Workspace")
 	end
 
-	update()
+	updateMenuBar()
+
+	-- Debounced sync: waits 0.4s after last space change before syncing
+	syncTimer = hs.timer.delayed.new(0.4, function()
+		syncWorkspace()
+	end)
 
 	local watcher = hs.spaces.watcher.new(function()
-		update()
+		updateMenuBar()
+		syncTimer:start()
 	end)
 
 	watcher:start()
@@ -346,8 +208,6 @@ function M.init()
 	M.loadWorkspaces()
 
 	M.discoverSpaces()
-
-	M.bindHotkeys()
 
 	M.startMenuIndicator()
 
