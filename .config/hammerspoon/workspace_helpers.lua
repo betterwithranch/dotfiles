@@ -99,45 +99,15 @@ end
 
 H.resolveChromeProfile = resolveChromeProfile
 
-local function listChromeProcesses()
-	local output = hs.execute("ps -Ao pid=,args= 2>/dev/null") or ""
-	local processes = {}
-
-	for line in output:gmatch("[^\r\n]+") do
-		local pid, args = line:match("^%s*(%d+)%s+(.+)$")
-		if pid and args and args:find("Google Chrome", 1, true) then
-			table.insert(processes, {
-				pid = tonumber(pid),
-				args = args,
-			})
-		end
+local function getOpenChromeProfiles()
+	local output = hs.execute(
+		"lsof -c 'Google Chrome' 2>/dev/null | grep -oE 'Chrome/(Default|Profile [0-9]+)/' | sed 's|Chrome/||;s|/||' | sort -u"
+	)
+	local profiles = {}
+	for line in (output or ""):gmatch("[^\n]+") do
+		profiles[line] = true
 	end
-
-	return processes
-end
-
-local function chromeProfilePIDs(profileDir)
-	local pids = {}
-
-	if profileDir == "Default" then
-		-- Default profile runs without --profile-directory flag
-		for _, proc in ipairs(listChromeProcesses()) do
-			if not proc.args:find("profile%-directory=", 1, false)
-				and proc.args:find("Google Chrome", 1, true)
-				and not proc.args:find("Helper", 1, true) then
-				table.insert(pids, proc.pid)
-			end
-		end
-	else
-		local wanted = "profile-directory=" .. profileDir
-		for _, proc in ipairs(listChromeProcesses()) do
-			if proc.args:find(wanted, 1, true) then
-				table.insert(pids, proc.pid)
-			end
-		end
-	end
-
-	return pids
+	return profiles
 end
 
 local function launchChromeProfile(profileDir)
@@ -152,7 +122,8 @@ end
 --------------------------------------------------
 
 function H.isChromeProfileRunning(profileDir)
-	return #chromeProfilePIDs(profileDir) > 0
+	local openProfiles = getOpenChromeProfiles()
+	return openProfiles[profileDir] == true
 end
 
 function H.ensureChromeProfile(profile)
