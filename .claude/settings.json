@@ -104,6 +104,7 @@
       "mcp__shortcut__workflows-get-default"
     ]
   },
+  "outputStyle": "Orwell",
   "hooks": {
     "PreToolUse": [
       {
