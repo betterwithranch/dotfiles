@@ -23,7 +23,12 @@ import sys
 # Block all `cd` (start of command, after a chain operator, after a newline,
 # or inside a subshell). Use absolute paths, path arguments, or `git -C <path>`
 # instead.
-CD = re.compile(r"(?:^|&&|\|\||;|\n|\()\s*cd\s+(?:\"([^\"]+)\"|'([^']+)'|(\S+))")
+# Matched against the command with quoted spans blanked, so prose containing
+# "cd " inside a commit message or grep pattern is not read as a command. The
+# target is then read back out of the ORIGINAL string at the same offset, which
+# is why the blanking preserves length — a quoted target survives it.
+CD_AT_COMMAND_POS = re.compile(r"(?:^|&&|\|\||;|\n|\()\s*cd(?=\s|$)")
+CD_TARGET = re.compile(r"\s+(?:\"([^\"]+)\"|'([^']+)'|(\S+))")
 
 # --- other directory changes ------------------------------------------
 # `cd` is not the only way to change the working directory, and the others hide
@@ -65,7 +70,7 @@ ABSOLUTE_GIT = re.compile(r"(?:^|\n|;|&&|\|\||\||\()\s*(/\S*/git)(?=\s|$)")
 PIPE = re.compile(r"(?<!\|)\|(?!\|)")
 
 # --- echo noise --------------------------------------------------------
-ECHO_AT_COMMAND_POS = re.compile(r"(?:^|\n|;|&&|\|\||\()\s*echo\b")
+ECHO_AT_COMMAND_POS = re.compile(r"(?:^|\n|;|&&|\|\||\()\s*(echo)\b")
 SEQUENCE = re.compile(r"&&|\|\||;")
 DECORATIVE_ECHO = re.compile(r"echo\s+['\"]?\s*(?:===|---|\*\*\*|###)")
 
@@ -163,11 +168,26 @@ def _allow() -> dict:
     }
 
 
+def _blank_quoted(command: str) -> str:
+    """The command with every quoted span replaced by as many spaces.
+
+    A rule that looks for something at a shell command position must not fire on
+    the same text sitting inside a quoted argument — a commit message, a grep
+    pattern. Blanking rather than deleting keeps all offsets intact, so a rule
+    can find a match here and read the real text back out of the original.
+    """
+    return QUOTED_SPAN.sub(lambda m: " " * len(m.group()), command)
+
+
 def check_cd(command: str) -> dict | None:
-    match = CD.search(command)
+    blanked = _blank_quoted(command)
+    match = CD_AT_COMMAND_POS.search(blanked)
     if not match:
         return None
-    target = match.group(1) or match.group(2) or match.group(3)
+    target_match = CD_TARGET.match(command, match.end())
+    if not target_match:
+        return None
+    target = target_match.group(1) or target_match.group(2) or target_match.group(3)
     return _deny(
         f"'cd {target}' is not allowed. Use absolute paths or paths relative "
         f"to the working directory instead. Pass directory arguments directly "
@@ -193,7 +213,7 @@ def check_chdir_operation(command: str) -> dict | None:
 
 
 def check_absolute_git(command: str) -> dict | None:
-    match = ABSOLUTE_GIT.search(command)
+    match = ABSOLUTE_GIT.search(_blank_quoted(command))
     if not match:
         return None
     return _deny(
@@ -206,7 +226,7 @@ def check_absolute_git(command: str) -> dict | None:
 
 
 def check_loops(command: str) -> dict | None:
-    if not LOOP.search(command):
+    if not LOOP.search(_blank_quoted(command)):
         return None
     return _deny(
         "Do not use `for`/`while`/`until` loops in Bash. They never match an "
@@ -218,14 +238,19 @@ def check_loops(command: str) -> dict | None:
 
 
 def check_echo_noise(command: str) -> dict | None:
-    if ECHO_AT_COMMAND_POS.search(command) and SEQUENCE.search(command):
+    # The decorative check reads the banner text, which blanking would erase, so
+    # it runs against the original — anchored at an echo the blanked string
+    # agrees is at a command position.
+    blanked = _blank_quoted(command)
+    if ECHO_AT_COMMAND_POS.search(blanked) and SEQUENCE.search(blanked):
         return _deny(
             "Do not chain `echo` with other commands (via &&, ||, or ;). The "
             "compound command cannot match an allowlist prefix and forces a "
             "manual approval prompt. Describe what you're doing in your normal "
             "text output, and run the real command on its own."
         )
-    if DECORATIVE_ECHO.search(command):
+    if any(DECORATIVE_ECHO.match(command, match.start(1))
+           for match in ECHO_AT_COMMAND_POS.finditer(blanked)):
         return _deny(
             "Do not emit decorative `echo` headers (=== / --- / ### labels). "
             "Describe what you're doing in your normal text output instead of "
@@ -247,12 +272,13 @@ def check_redirect(command: str) -> dict | None:
 
 
 def check_find_exec(command: str) -> dict | None:
-    if FIND_EXEC.search(command):
+    blanked = _blank_quoted(command)
+    if FIND_EXEC.search(blanked):
         return _deny(
             "Do not use `find -exec`. Use grep -r for searching, the Read tool "
             "for reading files, or explicit commands for other operations."
         )
-    if FIND_XARGS.search(command):
+    if FIND_XARGS.search(blanked):
         return _deny(
             "Do not use `find | xargs`. Use grep -r for searching, the Read tool "
             "for reading files, or explicit commands for other operations."
@@ -261,7 +287,7 @@ def check_find_exec(command: str) -> dict | None:
 
 
 def check_xargs(command: str) -> dict | None:
-    unquoted = QUOTED_SPAN.sub(lambda m: " " * len(m.group()), command)
+    unquoted = _blank_quoted(command)
     for raw in re.split(r"\s*\|\s*", unquoted):
         segment = raw.strip()
         if _first_command(segment) == "xargs" and not _xargs_is_readonly(segment):
@@ -328,7 +354,7 @@ def _xargs_is_readonly(segment: str) -> bool:
 def _all_segments_readonly(command: str) -> bool:
     # Blank quoted spans so operators inside quotes (e.g. `grep 'a;b|c'`) do
     # not split the command into bogus segments.
-    blanked = QUOTED_SPAN.sub(lambda m: " " * len(m.group()), command)
+    blanked = _blank_quoted(command)
     saw_segment = False
     for raw in SEGMENT_SPLIT.split(blanked):
         segment = raw.strip()
@@ -346,7 +372,7 @@ def _all_segments_readonly(command: str) -> bool:
 
 
 def check_array_assign(command: str) -> dict | None:
-    if not ARRAY_ASSIGN.search(command):
+    if not ARRAY_ASSIGN.search(_blank_quoted(command)):
         return None
     return _deny(
         "Do not use bash array assignments (`name=(...)`). Array syntax never "
@@ -362,7 +388,7 @@ def check_pipe(command: str) -> dict | None:
     # Ignore `|` inside quoted spans (e.g. `grep -E 'a|b'`); only real pipe
     # operators should be considered. Blanking quoted spans (rather than
     # deleting them) preserves segment offsets for the read-only check.
-    unquoted = QUOTED_SPAN.sub(lambda m: " " * len(m.group()), command)
+    unquoted = _blank_quoted(command)
     if not PIPE.search(unquoted):
         return None
     if _all_segments_readonly(unquoted):
@@ -382,7 +408,7 @@ def check_compound(command: str) -> dict | None:
     # prefix, so it forces a manual approval prompt; chaining is for output
     # batching/convenience, not necessity. Blank quoted spans first so a `;` or
     # `&&` inside a commit message or grep pattern does not count as a separator.
-    blanked = QUOTED_SPAN.sub(lambda m: " " * len(m.group()), command)
+    blanked = _blank_quoted(command)
     if not SEQUENCE.search(blanked):
         return None
     if _all_segments_readonly(blanked):
