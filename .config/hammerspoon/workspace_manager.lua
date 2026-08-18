@@ -2,12 +2,28 @@ local M = {}
 
 local spaces = require("hs.spaces")
 local helpers = require("workspace_helpers")
+local logger = require("workspace_log")
 
 local workspaces = {}
 local workspaceOrder = {}
 local workspacePath = os.getenv("HOME") .. "/.config/hammerspoon/workspaces/"
 
 local spaceMap = {}
+local menuBar = nil
+local syncTimer = nil
+local spaceWatcher = nil
+local screenWatcher = nil
+local caffeinateWatcher = nil
+local workspaceConfigWatcher = nil
+local caffeinateEventNames = {
+	[hs.caffeinate.watcher.systemWillSleep] = "systemWillSleep",
+	[hs.caffeinate.watcher.systemDidWake] = "systemDidWake",
+	[hs.caffeinate.watcher.screensDidSleep] = "screensDidSleep",
+	[hs.caffeinate.watcher.screensDidWake] = "screensDidWake",
+	[hs.caffeinate.watcher.screensDidLock] = "screensDidLock",
+	[hs.caffeinate.watcher.screensDidUnlock] = "screensDidUnlock",
+	[hs.caffeinate.watcher.sessionDidBecomeActive] = "sessionDidBecomeActive",
+}
 
 local function getWorkspaceForSpace(spaceID)
 	for name, ws in pairs(workspaces) do
@@ -18,11 +34,16 @@ local function getWorkspaceForSpace(spaceID)
 	return nil, nil
 end
 
+local function refreshEnvironment(reason)
+	M.discoverSpaces(reason)
+	M.loadWorkspaces(reason)
+end
+
 --------------------------------------------------
 -- Discover Spaces
 --------------------------------------------------
 
-function M.discoverSpaces()
+function M.discoverSpaces(reason)
 	local all = spaces.allSpaces()
 	local screen = hs.screen.mainScreen():getUUID()
 	local ordered = all[screen]
@@ -36,13 +57,19 @@ function M.discoverSpaces()
 	for index, spaceID in ipairs(ordered) do
 		spaceMap[index] = spaceID
 	end
+
+	logger.write("spaces_discovered", {
+		reason = reason or "unspecified",
+		screen_uuid = screen,
+		space_count = #ordered,
+	})
 end
 
 --------------------------------------------------
 -- Load workspace configs
 --------------------------------------------------
 
-function M.loadWorkspaces()
+function M.loadWorkspaces(reason)
 	workspaces = {}
 	workspaceOrder = {}
 
@@ -64,6 +91,11 @@ function M.loadWorkspaces()
 	table.sort(workspaceOrder, function(a, b)
 		return (workspaces[a].spaceIndex or 0) < (workspaces[b].spaceIndex or 0)
 	end)
+
+	logger.write("workspaces_loaded", {
+		reason = reason or "unspecified",
+		workspace_count = #workspaceOrder,
+	})
 end
 
 --------------------------------------------------
@@ -72,7 +104,7 @@ end
 
 local lastSyncedSpace = nil
 
-local function syncWorkspace()
+local function syncWorkspace(trigger)
 	local currentSpace = hs.spaces.focusedSpace()
 
 	if currentSpace == lastSyncedSpace then
@@ -84,11 +116,21 @@ local function syncWorkspace()
 	local name, ws = getWorkspaceForSpace(currentSpace)
 
 	if not ws then
+		logger.write("workspace_sync_skipped_no_mapping", {
+			trigger = trigger or "unspecified",
+			current_space = currentSpace,
+		})
 		return
 	end
 
-	hs.alert.show(ws.icon .. " " .. ws.name)
-	helpers.ensureWorkspaceApps(ws)
+	logger.write("workspace_sync", {
+		trigger = trigger or "unspecified",
+		workspace = name,
+		workspace_icon = ws.icon,
+		workspace_space_index = ws.spaceIndex,
+	})
+
+	helpers.ensureWorkspaceApps(ws, currentSpace)
 end
 
 --------------------------------------------------
@@ -106,9 +148,6 @@ end
 --------------------------------------------------
 -- Menu bar indicator + reactive watcher
 --------------------------------------------------
-
-local menuBar = nil
-local syncTimer = nil
 
 function M.startMenuIndicator()
 	menuBar = hs.menubar.new(true, "A_workspace")
@@ -130,25 +169,72 @@ function M.startMenuIndicator()
 
 	-- Debounced sync: waits 0.4s after last space change before syncing
 	syncTimer = hs.timer.delayed.new(0.4, function()
-		syncWorkspace()
+		syncWorkspace("space_watcher")
 	end)
 
-	local watcher = hs.spaces.watcher.new(function()
+	spaceWatcher = hs.spaces.watcher.new(function()
 		updateMenuBar()
 		syncTimer:start()
 	end)
 
-	watcher:start()
+	spaceWatcher:start()
 end
 
 --------------------------------------------------
--- Space refresh (macOS renumbers occasionally)
+-- Event-driven environment refresh
 --------------------------------------------------
 
-function M.startSpaceRefresh()
-	hs.timer.doEvery(60, function()
-		M.discoverSpaces()
+function M.startEnvironmentWatchers()
+	screenWatcher = hs.screen.watcher.new(function()
+		logger.write("screen_changed", {})
+		helpers.resetRuntimeCaches()
+		refreshEnvironment("screen_changed")
 	end)
+
+	screenWatcher:start()
+
+	caffeinateWatcher = hs.caffeinate.watcher.new(function(event)
+		local eventName = caffeinateEventNames[event] or tostring(event)
+		logger.logPowerEvent(eventName)
+
+		if event == hs.caffeinate.watcher.screensDidWake
+			or event == hs.caffeinate.watcher.systemDidWake
+		then
+			helpers.resetRuntimeCaches()
+			refreshEnvironment("caffeinate_" .. eventName)
+			lastSyncedSpace = nil
+		end
+
+		if event == hs.caffeinate.watcher.screensDidUnlock
+			or event == hs.caffeinate.watcher.sessionDidBecomeActive
+		then
+			helpers.resetRuntimeCaches()
+			refreshEnvironment("caffeinate_" .. eventName)
+			lastSyncedSpace = nil
+		end
+
+		if event == hs.caffeinate.watcher.screensDidSleep
+			or event == hs.caffeinate.watcher.systemWillSleep
+			or event == hs.caffeinate.watcher.screensDidLock
+		then
+			helpers.resetRuntimeCaches()
+			lastSyncedSpace = nil
+		end
+	end)
+
+	caffeinateWatcher:start()
+
+	workspaceConfigWatcher = hs.pathwatcher.new(workspacePath, function()
+		logger.write("workspace_config_changed", {})
+		helpers.resetRuntimeCaches()
+		refreshEnvironment("workspace_config_changed")
+		lastSyncedSpace = nil
+		syncTimer:start()
+	end)
+
+	workspaceConfigWatcher:start()
+
+	logger.write("environment_watchers_started", {})
 end
 
 --------------------------------------------------
@@ -205,13 +291,15 @@ end
 --------------------------------------------------
 
 function M.init()
-	M.loadWorkspaces()
+	M.loadWorkspaces("startup")
 
-	M.discoverSpaces()
+	M.discoverSpaces("startup")
+
+	helpers.startWatchers()
 
 	M.startMenuIndicator()
 
-	M.startSpaceRefresh()
+	M.startEnvironmentWatchers()
 end
 
 return M

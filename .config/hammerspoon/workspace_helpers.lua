@@ -1,34 +1,48 @@
 local H = {}
+local logger = require("workspace_log")
 
 --------------------------------------------------
 -- Ghostty / tmux
 --------------------------------------------------
 
-function H.ensureGhosttySession(sessionName)
-	for _, win in ipairs(hs.window.allWindows()) do
-		local app = win:application()
-		if app and app:name() == "Ghostty" then
-			if win:title():lower():find(sessionName:lower()) then
+local chromeProfiles = nil
+local chromeProfilesWatcher = nil
+local openChromeProfiles = nil
+local openChromeProfilesAt = 0
+local openChromeProfilesTtlSeconds = 5
+
+local function invalidateChromeProfiles()
+	chromeProfiles = nil
+end
+
+local function invalidateOpenChromeProfiles()
+	openChromeProfiles = nil
+	openChromeProfilesAt = 0
+end
+
+function H.ensureGhosttyOnSpace(spaceID)
+	local spaceWindows = hs.spaces.windowsForSpace(spaceID) or {}
+	local spaceSet = {}
+	for _, wid in ipairs(spaceWindows) do
+		spaceSet[wid] = true
+	end
+
+	local ghosttyApp = hs.application.get("Ghostty")
+	if ghosttyApp then
+		for _, win in ipairs(ghosttyApp:allWindows()) do
+			if spaceSet[win:id()] then
 				return
 			end
 		end
 	end
 
-	hs.task
-		.new("/opt/homebrew/bin/ghostty", nil, {
-			"--title",
-			sessionName,
-			"-e",
-			"tmux attach -t " .. sessionName .. " || tmux new -s " .. sessionName,
-		})
-		:start()
+	logger.write("ghostty_launch", { space_id = spaceID })
+	hs.osascript.applescript('tell application "Ghostty" to new window')
 end
 
 --------------------------------------------------
 -- Chrome profile resolver
 --------------------------------------------------
-
-local chromeProfiles = nil
 
 local function shellQuote(value)
 	return "'" .. tostring(value):gsub("'", "'\\''") .. "'"
@@ -100,6 +114,10 @@ end
 H.resolveChromeProfile = resolveChromeProfile
 
 local function getOpenChromeProfiles()
+	if openChromeProfiles and (os.time() - openChromeProfilesAt) < openChromeProfilesTtlSeconds then
+		return openChromeProfiles
+	end
+
 	local output = hs.execute(
 		"lsof -c 'Google Chrome' 2>/dev/null | grep -oE 'Chrome/(Default|Profile [0-9]+)/' | sed 's|Chrome/||;s|/||' | sort -u"
 	)
@@ -107,14 +125,26 @@ local function getOpenChromeProfiles()
 	for line in (output or ""):gmatch("[^\n]+") do
 		profiles[line] = true
 	end
-	return profiles
+
+	openChromeProfiles = profiles
+	openChromeProfilesAt = os.time()
+
+	return openChromeProfiles
 end
 
 local function launchChromeProfile(profileDir)
-	return hs.execute(
+	logger.write("chrome_launch", { chrome_profile_dir = profileDir })
+
+	local output = hs.execute(
 		"open -na 'Google Chrome' --args --profile-directory="
 			.. shellQuote(profileDir)
 	)
+
+	openChromeProfiles = openChromeProfiles or {}
+	openChromeProfiles[profileDir] = true
+	openChromeProfilesAt = os.time()
+
+	return output
 end
 
 --------------------------------------------------
@@ -128,6 +158,7 @@ end
 
 function H.ensureChromeProfile(profile)
 	local dir = resolveChromeProfile(profile)
+
 	if not H.isChromeProfileRunning(dir) then
 		launchChromeProfile(dir)
 	end
@@ -137,14 +168,34 @@ end
 -- Generic launcher
 --------------------------------------------------
 
-function H.ensureWorkspaceApps(ws)
-	if ws.tmuxSession then
-		H.ensureGhosttySession(ws.tmuxSession)
+function H.ensureWorkspaceApps(ws, spaceID)
+	if spaceID then
+		H.ensureGhosttyOnSpace(spaceID)
 	end
 
 	if ws.chromeProfile then
 		H.ensureChromeProfile(ws.chromeProfile)
 	end
+end
+
+function H.startWatchers()
+	if chromeProfilesWatcher then
+		return
+	end
+
+	chromeProfilesWatcher = hs.pathwatcher
+		.new(
+			os.getenv("HOME") .. "/Library/Application Support/Google/Chrome/Local State",
+			function()
+				invalidateChromeProfiles()
+			end
+		)
+		:start()
+
+end
+
+function H.resetRuntimeCaches()
+	invalidateOpenChromeProfiles()
 end
 
 return H
