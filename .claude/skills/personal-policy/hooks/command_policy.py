@@ -158,6 +158,16 @@ def _deny(reason: str) -> dict:
     }
 
 
+def _ask(reason: str) -> dict:
+    return {
+        "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "ask",
+            "permissionDecisionReason": reason,
+        }
+    }
+
+
 def _allow() -> dict:
     return {
         "hookSpecificOutput": {
@@ -440,6 +450,21 @@ def _git_subcommand(tokens: list[str]) -> str | None:
     return None
 
 
+def _git_is_readonly(tokens: list[str]) -> bool:
+    subcommand = _git_subcommand(tokens)
+    if subcommand is None:
+        return False
+    if subcommand in GIT_READONLY_ALWAYS:
+        return True
+    if subcommand not in GIT_READONLY_LISTING:
+        return False
+    if any(token in GIT_MUTATING_FLAGS for token in tokens):
+        return False
+    if subcommand == "stash":
+        return _stash_is_readonly(tokens)
+    return True
+
+
 def check_git_readonly_approve(command: str) -> dict | None:
     # Only a single, simple git invocation. Anything compound (operators, pipes,
     # redirects, substitutions) falls through to the block/prompt rules so we
@@ -450,18 +475,7 @@ def check_git_readonly_approve(command: str) -> dict | None:
         tokens = shlex.split(command)
     except ValueError:
         return None
-    subcommand = _git_subcommand(tokens)
-    if subcommand is None:
-        return None
-    if subcommand in GIT_READONLY_ALWAYS:
-        return _allow()
-    if subcommand in GIT_READONLY_LISTING:
-        if any(token in GIT_MUTATING_FLAGS for token in tokens):
-            return None
-        if subcommand == "stash" and not _stash_is_readonly(tokens):
-            return None
-        return _allow()
-    return None
+    return _allow() if _git_is_readonly(tokens) else None
 
 
 def _stash_is_readonly(tokens: list[str]) -> bool:
@@ -469,6 +483,31 @@ def _stash_is_readonly(tokens: list[str]) -> bool:
     action = next((t for t in tokens[tokens.index("stash") + 1:]
                    if not t.startswith("-")), None)
     return action in {"list", "show"}
+
+
+def check_git_stash_write(command: str) -> dict | None:
+    """Ask before any stash operation that moves work, but not before reading it.
+
+    `push`, `pop`, `apply`, `drop` and `clear` all shift uncommitted changes
+    between the working tree and the stash, where they are easy to lose track
+    of. `list` and `show` only read, and are approved by the read-only rule
+    before this one runs.
+    """
+    try:
+        tokens = shlex.split(command)
+    except ValueError:
+        return None
+    for invocation in _git_invocations(tokens):
+        if _git_subcommand(invocation) != "stash":
+            continue
+        if _stash_is_readonly(invocation):
+            continue
+        return _ask(
+            "`git stash` moves uncommitted work between the working tree and "
+            "the stash, so it needs approval even in auto mode. `stash list` "
+            "and `stash show` only read and are approved automatically."
+        )
+    return None
 
 
 # --- git -C <cwd> (redundant) -------------------------------------------
@@ -512,9 +551,121 @@ def check_git_redundant_c(command: str, cwd: str) -> dict | None:
     return None
 
 
+# --- git writing to a foreign repository --------------------------------
+# Options that point git at a repository other than the one in the working
+# directory. A write aimed there lands in a checkout nobody is looking at, so
+# it needs a human even when the session is in auto mode. Read-only
+# subcommands are exempt — those are the whole point of `git -C`.
+GIT_LOCATION_OPTS = {"-C", "--git-dir", "--work-tree"}
+
+
+def _git_invocations(tokens: list[str]) -> list[list[str]]:
+    """Each `git ...` invocation in the command, split on command separators."""
+    invocations = []
+    current = None
+    for token in tokens:
+        if token in COMMAND_SEPARATORS:
+            current = None
+        elif current is not None:
+            current.append(token)
+        elif token == "git":
+            current = [token]
+            invocations.append(current)
+    return invocations
+
+
+def _foreign_location(tokens: list[str], resolved_cwd: str) -> str | None:
+    """The first location option pointing outside cwd, as written, or None."""
+    i = 1
+    while i < len(tokens):
+        name, _, inline = tokens[i].partition("=")
+        if name in GIT_LOCATION_OPTS:
+            if inline:
+                value = inline
+            elif i + 1 < len(tokens):
+                value = tokens[i + 1]
+                i += 1
+            else:
+                return None
+            target = os.path.realpath(os.path.expanduser(value)).rstrip("/")
+            if target != resolved_cwd and not target.startswith(resolved_cwd + "/"):
+                return value
+        i += 1
+    return None
+
+
+def check_git_foreign_write(command: str, cwd: str) -> dict | None:
+    if not cwd:
+        return None
+    try:
+        tokens = shlex.split(command)
+    except ValueError:
+        return None
+    resolved_cwd = os.path.realpath(cwd).rstrip("/")
+    for invocation in _git_invocations(tokens):
+        location = _foreign_location(invocation, resolved_cwd)
+        if location is None or _git_is_readonly(invocation):
+            continue
+        return _ask(
+            f"`{_git_subcommand(invocation)}` writes to the repository at "
+            f"{location}, not the working directory. A write to a checkout "
+            f"nobody is watching needs approval even in auto mode. Read-only "
+            f"subcommands there are approved automatically."
+        )
+    return None
+
+
 def check_readonly_approve(command: str) -> dict | None:
     if _all_segments_readonly(command):
         return _allow()
+    return None
+
+
+def _commit_stages_all(invocation: list[str]) -> bool:
+    """True if a `git commit` invocation also stages tracked changes (-a/--all).
+
+    Catches the flag wherever it sits — `-a`, a short cluster like `-am`, or
+    `--all` after the message — which a settings.json prefix rule cannot.
+    """
+    for token in invocation:
+        if token == "--all":
+            return True
+        if token.startswith("-") and not token.startswith("--") and "a" in token[1:]:
+            return True
+    return False
+
+
+def check_git_add_commit(command: str) -> dict | None:
+    """Staging and commits are the user's call.
+
+    `git add` is denied outright — staging is reserved for the user. A commit
+    that stages everything (`-a`/`--all`) is the same act in one step, so it is
+    denied too. Every other `git commit` asks, so the user still approves each
+    one but a commit is never blocked entirely.
+    """
+    try:
+        tokens = shlex.split(command)
+    except ValueError:
+        return None
+    for invocation in _git_invocations(tokens):
+        subcommand = _git_subcommand(invocation)
+        if subcommand == "add":
+            return _deny(
+                "`git add` is not allowed — staging is the user's decision. Leave "
+                "changes unstaged and let the user stage what they want to commit."
+            )
+        if subcommand == "commit":
+            if _commit_stages_all(invocation):
+                return _deny(
+                    "`git commit -a`/`--all` stages tracked changes as part of the "
+                    "commit, bypassing the user's control over staging. Drop the "
+                    "flag; the user stages first, then you commit what they staged."
+                )
+            return _ask(
+                "A commit needs the user's approval — the user decides when work "
+                "is committed. Committing what the user has staged is fine on "
+                "approval; staging on their behalf (git add, commit -a) is not."
+            )
     return None
 
 
@@ -530,6 +681,7 @@ RULES = (
     check_xargs,
     check_pipe,
     check_compound,
+    check_git_add_commit,
     check_git_readonly_approve,
     check_readonly_approve,
 )
@@ -560,6 +712,10 @@ def main() -> None:
         if decision is not None:
             print(json.dumps(decision))
             sys.exit(0)
+
+    decision = check_git_foreign_write(command, cwd) or check_git_stash_write(command)
+    if decision is not None:
+        print(json.dumps(decision))
 
     sys.exit(0)
 

@@ -7,16 +7,11 @@
     "OTEL_LOGS_EXPORTER": "none",
     "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf",
     "OTEL_EXPORTER_OTLP_ENDPOINT": "https://logfire-us.pydantic.dev",
-    "OTEL_RESOURCE_INCLUDE_HOST": "1"
+    "OTEL_RESOURCE_INCLUDE_HOST": "1",
+    "PATH": "/Users/craigisrael/.asdf/shims:/Users/craigisrael/.local/share/nvim/mason/bin:/opt/homebrew/bin:/usr/local/bin:/usr/local/sbin:/Users/craigisrael/.local/bin:/usr/local/opt/openssl/bin:/usr/bin:/bin:/usr/sbin:/sbin"
   },
   "permissions": {
     "allow": [
-      "Bash(ls:*)",
-      "Bash(find:*)",
-      "Bash(head:*)",
-      "Bash(tail:*)",
-      "Bash(grep:*)",
-      "Bash(cat:*)",
       "Bash(gh pr check:*)",
       "Bash(gh pr checks:*)",
       "Bash(gh pr view:*)",
@@ -24,21 +19,33 @@
       "Bash(gh pr checkout:*)",
       "Bash(gh run list:*)",
       "Bash(gh run view:*)",
-      "Bash(tree:*)",
       "Bash(go test:*)",
       "Bash(go build:*)",
       "Bash(go fmt:*)",
       "Bash(go get:*)",
       "Bash(go vet:*)",
-      "Bash(git grep:*)",
-      "Bash(git log:*)",
-      "Bash(git ls-tree:*)",
-      "Bash(git show:*)",
-      "Bash(git status:*)",
       "Bash(git fetch:*)",
-      "Bash(git -C * show *)",
-      "Bash(git -C * log *)",
-      "Bash(git -C * diff *)",
+      "Bash(git status:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)",
+      "Bash(git diff:*)",
+      "Bash(git rev-parse:*)",
+      "Bash(git blame:*)",
+      "Bash(git describe:*)",
+      "Bash(git merge-base:*)",
+      "Bash(git rev-list:*)",
+      "Bash(git ls-files:*)",
+      "Bash(git ls-tree:*)",
+      "Bash(git show-ref:*)",
+      "Bash(git for-each-ref:*)",
+      "Bash(git reflog:*)",
+      "Bash(git cat-file:*)",
+      "Bash(git symbolic-ref:*)",
+      "Bash(git name-rev:*)",
+      "Bash(git shortlog:*)",
+      "Bash(git whatchanged:*)",
+      "Bash(git stash list:*)",
+      "Bash(git stash show:*)",
       "Bash(docker logs:*)",
       "Bash(docker compose:*)",
       "Bash(docker inspect:*)",
@@ -47,14 +54,10 @@
       "Bash(task list:*)",
       "Bash(task backend:test_*:*)",
       "Bash(~/.claude/skills/test-troubleshooter/scripts/batch_test_runner.py:*)",
-      "Bash(*setup-ralph-loop.sh*)",
-      "Bash(sed -n '*' *)",
-      "Bash(sort:*)",
-      "Bash(tr:*)",
-      "Bash(uniq:*)",
-      "Bash(wc:*)",
       "Bash(worktree version:*)",
       "Bash(worktree list:*)",
+      "Bash(tvly:*)",
+      "Bash(npx ctx7@latest:*)",
       "Glob(~/.claude/plans/*)",
       "WebFetch(domain:github.com)",
       "WebFetch(domain:www.npmjs.com)",
@@ -101,10 +104,41 @@
       "mcp__shortcut__stories-get-by-id",
       "mcp__shortcut__teams-list",
       "mcp__shortcut__workflows-list",
-      "mcp__shortcut__workflows-get-default"
+      "mcp__shortcut__workflows-get-default",
+      "mcp__betterstack__sources",
+      "mcp__betterstack__metrics_schema",
+      "mcp__betterstack__metrics_query_help",
+      "mcp__betterstack__query",
+      "mcp__betterstack__query_help",
+      "mcp__betterstack__teams",
+      "mcp__betterstack__dashboards",
+      "mcp__betterstack__dashboard",
+      "mcp__betterstack__edit_chart",
+      "mcp__betterstack__set_dashboard_variable"
+    ],
+    "deny": [
+      "Bash(git add:*)",
+      "Bash(git commit -a:*)",
+      "Bash(git commit --all:*)",
+      "Read(~/.aws/credentials)",
+      "Read(~/.aws/credentials.*)",
+      "Read(~/.aws/sso/**)",
+      "Read(~/.aws/cli/cache/**)",
+      "Glob(~/.aws/**)",
+      "Bash(aws configure get:*)",
+      "Bash(aws configure export-credentials:*)",
+      "Bash(AWS_PROFILE=*)",
+      "Bash(AWS_DEFAULT_PROFILE=*)",
+      "Bash(export AWS_PROFILE*)",
+      "Bash(export AWS_DEFAULT_PROFILE*)",
+      "Bash(env AWS_PROFILE*)",
+      "Bash(env AWS_DEFAULT_PROFILE*)"
+    ],
+    "ask": [
+      "Bash(git commit:*)"
     ]
   },
-  "outputStyle": "Orwell",
+  "model": "claude-opus-4-8",
   "hooks": {
     "PreToolUse": [
       {
@@ -112,23 +146,13 @@
         "hooks": [
           {
             "type": "command",
-            "command": "~/.claude/hooks/block-cd.py"
+            "command": "/Users/craigisrael/.claude/hooks/run-with-user-path.zsh /Users/craigisrael/.claude/hooks/block-aws-credential-access.py",
+            "timeout": 5
           }
         ]
       }
     ],
-    "Stop": [
-      {
-        "matcher": "",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "~/.claude/hooks/ralph-loop-debug.sh",
-            "timeout": 10
-          }
-        ]
-      }
-    ],
+    "Stop": [],
     "SessionStart": [],
     "SessionEnd": [
       {
@@ -136,7 +160,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "~/.claude/hooks/cleanup-session-state.sh",
+            "command": "/Users/craigisrael/.claude/hooks/run-with-user-path.zsh /Users/craigisrael/.claude/hooks/cleanup-session-state.sh",
             "timeout": 5
           }
         ]
@@ -148,7 +172,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "~/.claude/hooks/notify-claude-question.sh",
+            "command": "/Users/craigisrael/.claude/hooks/run-with-user-path.zsh /Users/craigisrael/.claude/hooks/notify-claude-question.sh",
             "timeout": 5
           }
         ]
@@ -158,7 +182,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "~/.claude/hooks/rename-plan-after-exit.py"
+            "command": "/Users/craigisrael/.claude/hooks/run-with-user-path.zsh /Users/craigisrael/.claude/hooks/rename-plan-after-exit.py"
           }
         ]
       },
@@ -167,17 +191,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "~/.claude/hooks/notify-chrome-devtools-error.py"
-          }
-        ]
-      },
-      {
-        "matcher": "Skill",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "~/.claude/hooks/log-skill-usage.sh",
-            "timeout": 5
+            "command": "/Users/craigisrael/.claude/hooks/run-with-user-path.zsh /Users/craigisrael/.claude/hooks/notify-chrome-devtools-error.py"
           }
         ]
       }
@@ -185,7 +199,7 @@
   },
   "statusLine": {
     "type": "command",
-    "command": "~/.claude/hooks/statusline.sh"
+    "command": "/Users/craigisrael/.claude/hooks/run-with-user-path.zsh /Users/craigisrael/.claude/hooks/statusline.sh"
   },
   "enabledPlugins": {
     "frontend-design@claude-plugins-official": true,
@@ -195,9 +209,17 @@
     "code-simplifier@claude-plugins-official": true,
     "lua-lsp@claude-plugins-official": true,
     "ruby-lsp@claude-plugins-official": true,
-    "ralph-loop@claude-plugins-official": true
+    "pr-review-toolkit@claude-plugins-official": true
   },
+  "outputStyle": "Orwell",
+  "effortLevel": "medium",
   "autoUpdatesChannel": "latest",
+  "tui": "default",
+  "skipWorkflowUsageWarning": true,
+  "theme": "dark-daltonized",
+  "editorMode": "vim",
+  "preferredNotifChannel": "ghostty",
+  "agentPushNotifEnabled": true,
   "feedbackSurveyState": {
     "lastShownTime": 1754082086462
   }
