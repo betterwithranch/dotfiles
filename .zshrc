@@ -76,6 +76,19 @@ dcleanup(){
     docker rmi $(docker images --filter dangling=true -q 2>/dev/null) 2>/dev/null
 }
 
+# Pi coding agent, sandboxed in Docker (see ~/.config/pi/Dockerfile).
+# Pi sees only the current directory; logins persist in the pi-agent-home volume.
+pibox-build() {
+  docker build --pull "$@" -t pi-sandbox -f "$HOME/.config/pi/Dockerfile" "$HOME/.config/pi"
+}
+
+pibox() {
+  docker run --rm -it \
+    -v "$PWD:/workspace" \
+    -v pi-agent-home:/root/.pi/agent \
+    pi-sandbox "$@"
+}
+
 # Preferred editor for local and remote sessions
  if [[ -n $SSH_CONNECTION ]]; then
    export EDITOR='vim'
