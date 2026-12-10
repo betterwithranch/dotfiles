@@ -180,6 +180,7 @@ The `scripts/mac-defaults.sh` and `scripts/menubar.sh` scripts configure:
 - [Codex](https://github.com/openai/codex) (`.codex/`)
 - [Copilot](https://github.com/features/copilot) via Neovim
 - [Ollama](https://ollama.ai/) for local models
+- [Pi](https://pi.dev) coding agent, run only in a Docker sandbox (`~/.config/pi/Dockerfile`). Build the image with `pibox-build` (add `--no-cache` to update Pi), then run `pibox` from a repo. Pi sees only that directory; its logins live in the `pi-agent-home` Docker volume, not in this repo
 
 ### Networking
 
