@@ -86,7 +86,28 @@ pibox() {
   docker run --rm -it \
     -v "$PWD:/workspace" \
     -v pi-agent-home:/root/.pi/agent \
+    -v "$HOME/.config/pi/models.json:/root/.pi/agent/models.json:ro" \
     pi-sandbox "$@"
+}
+
+# Claude Code on a local LM Studio model. Settings apply to this session only,
+# so regular `claude` sessions keep their own model and auto-compact window.
+# Override the model with CLAUDE_LOCAL_MODEL=<id from /v1/models> claude-local
+claude-local() {
+  local model="${CLAUDE_LOCAL_MODEL:-qwen3-coder-next-mlx}"
+  ANTHROPIC_BASE_URL="http://localhost:1234" \
+  ANTHROPIC_AUTH_TOKEN="lmstudio" \
+  ANTHROPIC_API_KEY="" \
+  CLAUDE_CODE_ATTRIBUTION_HEADER=0 \
+  ANTHROPIC_DEFAULT_HAIKU_MODEL="$model" \
+  CLAUDE_CODE_SUBAGENT_MODEL="$model" \
+  CLAUDE_CODE_AUTO_COMPACT_WINDOW=131072 \
+  claude --model "$model" "$@"
+}
+
+# Run Claude Code for this repo as a Remote Control server (new worktree per session)
+claude-rc() {
+  claude remote-control --spawn worktree "$@"
 }
 
 # Preferred editor for local and remote sessions
