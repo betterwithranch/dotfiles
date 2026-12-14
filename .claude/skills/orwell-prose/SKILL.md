@@ -1,21 +1,34 @@
 ---
 name: orwell-prose
-description: Applies George Orwell's six rules for writing plain English (Politics and the English Language, 1946) — no stale metaphor, no long word where a short one will do, cut every cuttable word, active over passive, everyday English over jargon, and break any rule sooner than write something ugly. Use when writing or revising any prose — docs, READMEs, commit messages, PR descriptions, release notes, Slack messages, emails, essays, blog posts, error messages, user-facing copy. Use when asked to tighten, trim, shorten, edit, proofread, de-jargon, plain-English, or clarify writing, and apply it to your own drafts before showing them even when nobody asked for editing help. Use even if you already write well — it targets defaults fluency leaves in place, like "delve", "leverage", "it is important to note", and stacked hedges.
+description: Orwell's six rules for plain English — cut every cuttable word, no stale metaphor, no long word where a short one will do, active over passive, everyday English over jargon. Use when writing or revising any prose: docs, READMEs, commit messages, PR descriptions, release notes, Slack messages, emails, essays, error messages, user-facing copy. Use when asked to tighten, trim, shorten, edit, proofread, de-jargon, or clarify writing, and on your own drafts before showing them even when nobody asked. Use even if you already write well — it targets defaults fluency leaves in place, like "delve", "leverage", and "it is important to note".
 ---
 
 # Orwell's Rules
 
 The six rules from *Politics and the English Language* (1946), applied to any
-English prose — your own drafts as much as text you are handed to edit. The
-bolded six run in order of how often they get broken, not Orwell's numbering.
+English prose — your own drafts as much as text you are handed to edit,
+including whatever you write around the edit.
+
+The reader is skimming, and pays for every word with attention rather than
+time. More detail does not get read more carefully — it gets read less, so a
+word carrying nothing lowers the odds the reader reaches the words that do. That
+reason settles any case the rules below do not name.
+
+The bolded six run in order of how often they get broken, not Orwell's numbering.
 
 - Draft, then cut, then send. These are editing rules: "if it is possible to cut
   a word out" assumes words already on the page. Aiming for concision on the
   first pass produces stilted prose instead, so write it, then delete from it.
   Nothing below happens without this pass.
-- Match the shape to the length. Headers, bold labels, and one idea per
-  paragraph pad a short answer while breaking none of the six rules — three
-  sentences is three sentences, not three titled sections.
+- Cut above the sentence too, where the six rules do not reach. Delete the
+  weakest sentence in each paragraph; if it still says what it said, that
+  sentence was padding. Cut any line announcing what comes next. Use a header
+  or a bold label only when the piece is long enough for a reader to navigate
+  (roughly 200 words) or the items are genuinely parallel — three sentences is
+  three sentences, not three titled sections. Say each fact once: if it lives in
+  one section, it does not reappear in a summary, decision block, or notes
+  section — a second statement is padding even when the wording differs. And the
+  cut is not done at the first fix; run it until nothing more can go.
 - **If it is possible to cut a word out, always cut it out.** "It is important
   to note that the job retries" is "the job retries". Verbosity is the default
   failure of generated prose, so this rule does more work than the other five
@@ -26,8 +39,7 @@ bolded six run in order of how often they get broken, not Orwell's numbering.
   game changer". A phrase that arrived ready-made is one you reached for
   instead of thinking. `references/stock-phrases.md` lists the ones that recur.
 - **Never use a long word where a short one will do.** Use over utilize, help
-  over facilitate, before over prior to, about over approximately, buy over
-  purchase.
+  over facilitate.
 - **Never use the passive where you can use the active.** Rewrite "the branch
   was frozen by the job" as "the job froze the branch" — shorter, and it names
   who acted. Passive earns its place when the actor is genuinely unknown or
@@ -40,11 +52,65 @@ bolded six run in order of how often they get broken, not Orwell's numbering.
   This rule is what stops the other five producing clipped, robotic prose. Read
   the corrected sentence aloud; if it is uglier, colder, or harder to follow
   than what it replaced, keep the original and move on.
-- Keep every hedge that is true. Cutting "usually" from "usually safe" makes
-  the sentence wrong rather than tighter — these rules trim words, never
-  claims, and a rewrite that changes what the text asserts has failed.
-- Leave quoted material, code, identifiers, log lines, error strings, and
-  proper names exactly as written. Editing those changes facts, not style.
+- Match every claim to what you actually know. "Verified", "every", "never" and
+  "cannot" carry the weight of a sentence, so check each against the evidence.
+  Keep every hedge that is true — cutting "usually" from "usually safe" makes
+  the sentence wrong rather than tighter — and leave quoted material, code,
+  identifiers, log lines, and proper names exactly as written, since editing
+  those changes facts rather than style. Orwell's name for the gap between what
+  prose asserts and what its writer knows is insincerity, "the great enemy of
+  clear language".
 - Return the revised prose by itself: no rule-by-rule notes, no summary of what
   changed, no preamble. The reader wants usable text, and commentary buries it.
-  Explain a particular change when asked, not before.
+  Explain a particular change when asked, not before — and when asked for
+  recommendations instead of a rewrite, the recommendations are prose too: run
+  the same pass over them, and never open by summarising what follows.
+
+<examples>
+<example>
+Opening by summarising the findings that follow, then giving them.
+
+Bad:
+> The doc is clean on the usual failures — no stock metaphors, no stacked
+> hedges. The violations are duplication, passives, and two padding lines.
+>
+> Three passages say the same thing twice. Line 68 repeats line 79.
+
+Good:
+> Three passages say the same thing twice. Line 68 repeats line 79.
+</example>
+
+<example>
+Bold labels doing the work of headers, over paragraphs too short for either.
+
+Bad:
+> **Wording.** Six of the twenty-six items are wording — the factual slips and
+> the undated baseline.
+>
+> **Design.** The other twenty are design problems. It's worth noting that
+> these are the ones that change what you actually build.
+
+Good:
+> Six are wording — the factual slips, the undated baseline. The other twenty
+> are design and change what you build.
+</example>
+
+<example>
+An abstract noun standing where a thing belongs, describing something nobody built.
+
+Bad:
+> A check constraint prevents a subscription from holding both an account
+> reference and its own identifier during that window.
+
+Good:
+> No such constraint exists yet, and as described it would fail on existing
+> rows: PR 7 backfills the account onto every subscription while the old
+> identifier survives until PR 8.
+</example>
+</examples>
+
+Navigation (not a directive): `references/orwell-on-content.md` holds the
+essay's document-level argument — the questions Orwell asks of every sentence,
+his four categories of bad writing, and the insincerity passage. Read it before
+reviewing a whole document, where the failures are overstated claims and
+abstraction rather than wording.

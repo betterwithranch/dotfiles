@@ -129,8 +129,6 @@ local function syncWorkspace(trigger)
 		workspace_icon = ws.icon,
 		workspace_space_index = ws.spaceIndex,
 	})
-
-	helpers.ensureWorkspaceApps(ws, currentSpace)
 end
 
 --------------------------------------------------

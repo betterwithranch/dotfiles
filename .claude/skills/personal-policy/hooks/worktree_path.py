@@ -58,7 +58,26 @@ def _detect_worktree(start_dir: str) -> tuple[str, str] | None:
     return parent_repo, toplevel
 
 
-def _violation_index(value: str, base: str, allowed: str) -> int:
+def _own_isolation_worktree(cwd: str, agent_id: str, parent_repo: str) -> str | None:
+    """The worktree Claude Code created for this subagent (`isolation: "worktree"`),
+    or None.
+
+    CLAUDE_PROJECT_DIR stays the parent session's worktree inside a subagent, so
+    the subagent's own worktree needs this separate allowance. It is granted only
+    to a linked worktree of the same repo named `agent-<agent_id>`, so a `cd` into
+    another branch's worktree never matches."""
+    if not agent_id:
+        return None
+    paths = _detect_worktree(cwd)
+    if not paths:
+        return None
+    repo, worktree = paths
+    if repo != parent_repo or os.path.basename(worktree) != f"agent-{agent_id}":
+        return None
+    return worktree
+
+
+def _violation_index(value: str, base: str, allowed: tuple[str, ...]) -> int:
     """Offset of the first place `value` mentions `base` as a filesystem path, or
     -1 if it never does.
 
@@ -67,8 +86,8 @@ def _violation_index(value: str, base: str, allowed: str) -> int:
     (e.g. `base` + '-infra', a separate repo): the character after `base` must be a
     path boundary (separator, quote, space, end-of-string), never a name character.
 
-    An occurrence that begins the `allowed` path is skipped. A worktree nested
-    inside its parent repo contains the parent path as a prefix, so its own
+    An occurrence that begins one of the `allowed` paths is skipped. A worktree
+    nested inside its parent repo contains the parent path as a prefix, so its own
     references must not count as violations — but judged per occurrence, so naming
     the worktree once cannot excuse a separate reference to the parent. Every
     occurrence is scanned, so Bash/Agent command text is covered, not just a lone
@@ -77,8 +96,9 @@ def _violation_index(value: str, base: str, allowed: str) -> int:
     """
     start = 0
     while (i := value.find(base, start)) != -1:
-        if allowed and value.startswith(allowed, i):
-            start = i + len(allowed)
+        matched = next((path for path in allowed if value.startswith(path, i)), None)
+        if matched:
+            start = i + len(matched)
             continue
         after = value[i + len(base):i + len(base) + 1]
         if after == "" or not (after.isalnum() or after in "-_."):
@@ -109,7 +129,9 @@ def main() -> None:
     else:
         sys.exit(0)
 
-    at = _violation_index(value, parent_repo, worktree) if value else -1
+    own = _own_isolation_worktree(data.get("cwd", ""), data.get("agent_id", ""), parent_repo)
+    allowed = (worktree, own) if own else (worktree,)
+    at = _violation_index(value, parent_repo, allowed) if value else -1
     if at != -1:
         corrected = value[:at] + worktree + value[at + len(parent_repo):]
         print(json.dumps({

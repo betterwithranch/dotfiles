@@ -5,8 +5,9 @@ not needed to apply it.
 
 Contents: Evidence-decay policy · Compliance degrades with directive count ·
 Primacy bias · Negation / positive framing · Examples vs abstract prose ·
-Description content · Loaded content is a recurring cost · Skill-listing
-metadata budget · Poor discovery · Downweighted / dated
+Guidance not documentation · Description content · Loaded content is a
+recurring cost · Skill-listing metadata budget · Poor discovery ·
+Downweighted / dated
 
 ## Evidence-decay policy
 
@@ -78,6 +79,27 @@ questions).
   requirement only; the presence-of-an-example directive and the one-or-two
   ceiling rest on the two sources above.
 
+## Guidance not documentation
+
+- Design principle, not an LLM behavioral finding: a directive or example that
+  reproduces implementation detail fails two ways — it *drifts* (must be
+  re-edited whenever that detail changes: maintenance burden plus stale,
+  misguiding content) and, for examples specifically, it *blurs the rule* (a
+  repo-specific example mixes the essential principle with incidental detail,
+  so the reader over-fits to the one case instead of generalizing). Follows
+  from documentation-rot and DRY applied to skill content; the over-fit facet
+  is the mirror of the concrete-examples-out-teach-abstract-prose finding
+  under "Examples vs abstract prose" — a *generic* concrete example keeps the
+  teaching value without the coupling. No external source. Retrieved
+  reasoning, 2026.
+- Rule level (observed failure, October 2026): turning a review correction
+  into a skill rule produced a rule scoped to the incident ("the viewer's
+  subset of a record's association, in a list") with types renamed to
+  `Thing`. It passed the generic-example check while the rule itself stayed
+  narrow; the general mechanism (`.where` on a loaded association queries
+  again) covered it and every other case. Basis for the
+  mechanism-not-incident directive. Single observation, no external source.
+
 ## Description content
 
 - Anthropic skill best practices (retrieved July 2026): the description
@@ -85,6 +107,11 @@ questions).
   content is what the skill does, when to use it ("specific
   triggers/contexts"), and "specific key terms" — the docs name no other
   element, and their pre-share checklist repeats only this triad.
+- Claude Code skills docs (retrieved September 2026, via Context7
+  /websites/code_claude): `description` is "What the skill does and when to
+  use it. Claude uses this to decide when to apply the skill." A pointer to
+  another skill ("for X see Y") fits neither half — basis for the
+  no-cross-skill-pointers carve-out.
 - Anthropic skill-creator guidance (2025–26): models overlook applicable
   skills; "pushy" descriptions enumerate broader contexts. Its discovery-eval
   loop (scripts/run_loop.py) is the empirical arbiter for description content.

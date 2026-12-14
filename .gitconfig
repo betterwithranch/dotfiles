@@ -20,6 +20,12 @@
   pager = delta
 [interactive]
   diffFilter = delta --color-only
+[delta]
+  features = catppuccin-macchiato
+  syntax-theme = Catppuccin Macchiato
+  navigate = true
+[include]
+  path = ~/.config/git/catppuccin-delta.gitconfig
 [alias]
   s = status
   co = checkout

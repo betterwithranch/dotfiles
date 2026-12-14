@@ -395,8 +395,14 @@ def run_matching_hooks(event_name: str, repo_root: Path, payload: dict[str, Any]
     translated_payload = compatible_payload(payload, event_name, repo_root)
     final_code = 0
 
+    matching_payload = translated_payload
+    if event_name == "SessionStart":
+        matching_payload = {"tool_name": payload.get("source", "")}
+    elif event_name == "SessionEnd":
+        matching_payload = {"tool_name": payload.get("reason", "")}
+
     for hook_group in hooks:
-        if not matcher_applies(hook_group.get("matcher"), translated_payload):
+        if not matcher_applies(hook_group.get("matcher"), matching_payload):
             continue
 
         commands = hook_group.get("hooks")

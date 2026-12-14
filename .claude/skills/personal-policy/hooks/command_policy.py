@@ -638,9 +638,10 @@ def _commit_stages_all(invocation: list[str]) -> bool:
 def check_git_add_commit(command: str) -> dict | None:
     """Staging and commits are the user's call.
 
-    `git add` is denied outright — staging is reserved for the user. A commit
-    that stages everything (`-a`/`--all`) is the same act in one step, so it is
-    denied too. Every other `git commit` asks, so the user still approves each
+    `git add` asks — staging is normally the user's decision, but an approved
+    add keeps unattended flows like a rebase workable. A commit that stages
+    everything (`-a`/`--all`) hides what gets staged inside the commit, so it
+    is denied. Every other `git commit` asks, so the user still approves each
     one but a commit is never blocked entirely.
     """
     try:
@@ -650,9 +651,10 @@ def check_git_add_commit(command: str) -> dict | None:
     for invocation in _git_invocations(tokens):
         subcommand = _git_subcommand(invocation)
         if subcommand == "add":
-            return _deny(
-                "`git add` is not allowed — staging is the user's decision. Leave "
-                "changes unstaged and let the user stage what they want to commit."
+            return _ask(
+                "`git add` needs the user's approval — staging is the user's "
+                "decision. Prefer leaving changes unstaged for the user to stage "
+                "themselves."
             )
         if subcommand == "commit":
             if _commit_stages_all(invocation):

@@ -15,8 +15,9 @@ housekeeping, and authoring decisions that don't earn body directives.
   ("Use when Y") is fine, and first person is not. The combined listing entry
   (name + description) is capped around 1,536 chars. Every element must map
   to what the skill does, when to use it, or a searchable key term; anything
-  else (reasons, mistake lists) requires discovery-eval evidence before
-  adoption. When near the cap, trim what-terms before discovery contexts.
+  else (reasons, mistake lists, directives, pointers to other skills)
+  requires discovery-eval evidence before adoption. A pointer to another
+  skill belongs in the body, and only where the reader needs it. When near the cap, trim what-terms before discovery contexts.
 - Allowed frontmatter keys: `name, description, license, allowed-tools,
   metadata, compatibility` (`compatibility` is rarely needed).
 - Validator: the skill-creator plugin ships one —

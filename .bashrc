@@ -20,3 +20,7 @@ fi
 export PATH="$PATH:/Users/craigisrael/.lmstudio/bin"
 # End of LM Studio CLI section
 
+
+
+# Added by Antigravity CLI installer
+export PATH="/Users/craigisrael/.local/bin:$PATH"

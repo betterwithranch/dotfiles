@@ -1,7 +1,7 @@
 return {
 	name = "MergeFreeze",
 	icon = "🟠",
-	spaceIndex = 4,
+	spaceIndex = 3,
 	hotkey = {
 		modifiers = { "ctrl", "alt", "cmd", "shift" },
 		key = "m",
