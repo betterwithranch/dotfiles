@@ -166,7 +166,18 @@ load_claude_env() {
 # Auto-load .env.claude when starting claude
 claude() {
   load_claude_env
-  command claude "$@"
+  local logfire_token
+  if command -v op >/dev/null 2>&1; then
+    logfire_token="$(op read "${CLAUDE_LOGFIRE_OP_REF:-op://Personal/claude-logfire-local/credential}" 2>/dev/null)"
+  fi
+  if [ -n "$logfire_token" ]; then
+    CLAUDE_CODE_ENABLE_TELEMETRY=1 \
+    OTEL_EXPORTER_OTLP_HEADERS="Authorization=$logfire_token" \
+    OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=local,machine=$(scutil --get LocalHostName 2>/dev/null)" \
+    command claude "$@"
+  else
+    command claude "$@"
+  fi
 }
 ENABLE_TOOL_SEARCH=true
 
