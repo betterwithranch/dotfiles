@@ -163,6 +163,7 @@ load_claude_env() {
   fi
 }
 
+# Auto-load .env.claude when starting claude
 claude() {
   load_claude_env
   local logfire_token
