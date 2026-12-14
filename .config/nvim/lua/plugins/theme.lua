@@ -1,9 +1,13 @@
 return {
-  'ishan9299/nvim-solarized-lua',
+  'catppuccin/nvim',
+  name = 'catppuccin',
   lazy = false,
   priority = 1000,
-  config = function()
-    vim.g.solarized_termtrans = 1
-    vim.cmd('colorscheme solarized')
+  opts = {
+    flavour = 'macchiato',
+  },
+  config = function(_, opts)
+    require('catppuccin').setup(opts)
+    vim.cmd.colorscheme('catppuccin-macchiato')
   end,
 }

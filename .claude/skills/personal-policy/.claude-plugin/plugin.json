@@ -1,0 +1,5 @@
+{
+  "name": "personal-policy",
+  "version": "1.0.0",
+  "description": "Personal enforcement hooks (bash command policy, worktree-path guard, write-size guard) applied to the main agent and all subagents."
+}

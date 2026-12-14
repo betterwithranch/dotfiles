@@ -1,0 +1,89 @@
+{
+  "description": "Run repo-local Claude hooks from Codex hook events.",
+  "hooks": {
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "command": "/bin/zsh -lc 'PYTHONDONTWRITEBYTECODE=1 /opt/homebrew/bin/python3 /Users/craigisrael/.claude/hooks/codex-claude-hooks-bridge.py post-tool-use'",
+            "statusMessage": "Running Claude post-tool hooks",
+            "timeout": 600,
+            "type": "command"
+          }
+        ],
+        "matcher": "*"
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "command": "/bin/zsh -lc 'PYTHONDONTWRITEBYTECODE=1 /opt/homebrew/bin/python3 /Users/craigisrael/.claude/hooks/codex-claude-hooks-bridge.py pre-tool-use'",
+            "statusMessage": "Running Claude pre-tool hooks",
+            "timeout": 600,
+            "type": "command"
+          }
+        ],
+        "matcher": "*"
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "command": "/bin/zsh -lc 'PYTHONDONTWRITEBYTECODE=1 /opt/homebrew/bin/python3 /Users/craigisrael/.claude/hooks/codex-claude-hooks-bridge.py session-end'",
+            "statusMessage": "Running Claude session-end hooks",
+            "timeout": 600,
+            "type": "command"
+          }
+        ],
+        "matcher": "*"
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "command": "/bin/zsh -lc 'PYTHONDONTWRITEBYTECODE=1 /opt/homebrew/bin/python3 /Users/craigisrael/.claude/hooks/codex-claude-hooks-bridge.py session-start'",
+            "statusMessage": "Running Claude session-start hooks",
+            "timeout": 600,
+            "type": "command"
+          }
+        ],
+        "matcher": "*"
+      },
+      {
+        "hooks": [
+          {
+            "command": "bash '/Users/craigisrael/.codex/herdr-agent-state.sh' session",
+            "timeout": 10,
+            "type": "command"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh -c 'rex __internal session-start --agent codex --feature-session-naming=false 2>/dev/null || true'",
+            "timeout": 5,
+            "statusMessage": "Loading Rex terminal context"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "command": "/bin/zsh -lc 'PYTHONDONTWRITEBYTECODE=1 /opt/homebrew/bin/python3 /Users/craigisrael/.claude/hooks/codex-claude-hooks-bridge.py stop'",
+            "statusMessage": "Running Claude stop hooks",
+            "timeout": 600,
+            "type": "command"
+          }
+        ],
+        "matcher": "*"
+      }
+    ]
+  }
+}

@@ -15,3 +15,12 @@ export EDITOR=nvim
 if command -v direnv &>/dev/null; then
   eval "$(direnv hook bash)"
 fi
+
+# Added by LM Studio CLI (lms)
+export PATH="$PATH:/Users/craigisrael/.lmstudio/bin"
+# End of LM Studio CLI section
+
+
+
+# Added by Antigravity CLI installer
+export PATH="/Users/craigisrael/.local/bin:$PATH"

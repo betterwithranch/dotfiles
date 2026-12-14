@@ -7,7 +7,9 @@ description: Troubleshoot flaky or failing tests by running them multiple times 
 
 Investigate flaky or failing tests by running them in batches with full output capture.
 
-## Critical Rule
+## Critical Rules
+
+**NEVER run tests concurrently.** Eval tests share a database and will interfere with each other. Always wait for one batch runner invocation to complete before starting another. Do NOT launch multiple batch runners in parallel, even for different test files.
 
 **NEVER run tests in a loop without capturing output.** Always use `scripts/batch_test_runner.py` which:
 - Runs the test N times

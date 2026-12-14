@@ -1,13 +1,21 @@
 #!/usr/bin/env zsh
 
 local test_mode=false
-if [[ "$1" == "--test" ]]; then
-  test_mode=true
-fi
+local get_mode=false
+local filter_path=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --test) test_mode=true; shift ;;
+    --get) get_mode=true; shift ;;
+    *) filter_path="${1/#\~/$HOME}"; shift ;;
+  esac
+done
 
 echo
 echo
-if $test_mode; then
+if $get_mode; then
+  echo "Secrets (1Password) — GET TEMPLATE"
+elif $test_mode; then
   echo "Secrets (1Password) — TEST MODE"
 else
   echo "Secrets (1Password)"
@@ -58,6 +66,10 @@ for doc_title in "${TPL_DOCS[@]}"; do
   # Expand ~ and strip .tpl to get the output target
   target_path="${target_path/#\~/$HOME}"
   local target="${target_path%.tpl}"
+  # Skip if a filter path was specified and this target doesn't match
+  if [[ -n "$filter_path" && "$target" != "$filter_path" ]]; then
+    continue
+  fi
   local target_dir="${target:h}"
   if [[ ! -d "$target_dir" ]]; then
     echo "  Skipping '$doc_title' — directory $target_dir does not exist"
@@ -66,8 +78,12 @@ for doc_title in "${TPL_DOCS[@]}"; do
   # Download template to temp dir
   local tpl_file="$tmpdir/$(basename "$target_path")"
   op document get "$doc_title" --account "$tpl_account" --out-file "$tpl_file" --force 2>/dev/null
-  # Inject secrets from temp template into target (or .out file in test mode)
-  if $test_mode; then
+  # Get raw template, inject secrets, or test
+  if $get_mode; then
+    echo "  Downloading $doc_title -> $target_path"
+    cp "$tpl_file" "$target_path"
+    ((inject_count++))
+  elif $test_mode; then
     local out_file="${target}.out"
     echo "  Injecting $doc_title -> $out_file (test)"
     if ! op inject -f -i "$tpl_file" -o "$out_file"; then
@@ -103,7 +119,9 @@ if [[ $inject_count -eq 0 ]]; then
   return 0
 fi
 
-if $test_mode; then
+if $get_mode; then
+  echo "Templates downloaded ($inject_count templates)"
+elif $test_mode; then
   echo "Test complete ($inject_count templates compared)"
 else
   echo "Secrets injected successfully ($inject_count templates)"

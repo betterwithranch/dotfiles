@@ -1,10 +1,9 @@
 ulimit -n 65536
 
-export PATH="$HOME/.local/bin:/usr/local/opt/openssl/bin:$PATH"
-export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/local/sbin:$PATH"
-
-# Adds lsp to path for claude
-export PATH="$HOME/.local/share/nvim/mason/bin:$PATH"
+export XDG_CONFIG_HOME="$HOME/.config"
+if [[ -f "$XDG_CONFIG_HOME/shell/path.zsh" ]]; then
+  source "$XDG_CONFIG_HOME/shell/path.zsh"
+fi
 
 # Zsh history settings
 setopt HIST_IGNORE_ALL_DUPS
@@ -51,6 +50,9 @@ alias lg=lazygit
 alias lazycfg='GIT_DIR=$HOME/.dotfiles GIT_WORK_TREE=$HOME GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=status.showUntrackedFiles GIT_CONFIG_VALUE_0=all lg'
 alias lcg=lazycfg
 
+# Snapshot working tree into a stash without reverting local changes
+alias gstcp='git stash store -m "checkpoint: $(git branch --show-current)" "$(git stash create)"'
+
 # Zsh plugins
 plugins=(aws asdf brew direnv docker docker-compose eza fzf gh git golang kubectl macos npm pip pipenv rails ruby terraform tmux tmuxinator uv yarn)
 source "$ZSH/oh-my-zsh.sh"
@@ -69,11 +71,21 @@ autoload -U edit-command-line
 bindkey -M vicmd v edit-command-line
 set -o vi
 
+fix-ghostty(){
+  rm -rf ~/Library/Saved\ Application\ State/com.mitchellh.ghostty.savedState
+  echo "Ghostty saved state cleared. Relaunch Ghostty now."
+}
+
 dcleanup(){
   echo "removing containers"
-    docker rm -v $(docker ps --filter status=exited -q 2>/dev/null) 2>/dev/null
-    echo "removing images"
-    docker rmi $(docker images --filter dangling=true -q 2>/dev/null) 2>/dev/null
+  docker container prune -f
+  echo "removing images"
+  # this will remove stopped worktrees along with all other inactive images
+  docker image prune -af
+  echo "removing volumes"
+  docker volume prune -f
+  echo "pruning builder"
+  docker builder prune -f
 }
 
 # Pi coding agent, sandboxed in Docker (see ~/.config/pi/Dockerfile).
@@ -147,24 +159,101 @@ function y() {
 if [[ -f ~/.zshrc.local ]]; then
   source ~/.zshrc.local
 fi
-# Load .env.claude from git root for Claude Code MCP servers
+# Load .env.claude from git root, or the current directory outside a repo
 load_claude_env() {
-  local git_root
-  git_root=$(git rev-parse --show-toplevel 2>/dev/null)
-  if [ -n "$git_root" ] && [ -f "$git_root/.env.claude" ]; then
+  local env_dir
+  env_dir=$(git rev-parse --show-toplevel 2>/dev/null) || env_dir=$PWD
+  : "${env_dir:=$PWD}"
+  if [ -f "$env_dir/.env.claude" ]; then
     # Reject .env.claude files that set dangerous variables
-    if grep -qiE '^\s*(export\s+)?(PATH|LD_PRELOAD|LD_LIBRARY_PATH|DYLD_|HOME|SHELL|USER)=' "$git_root/.env.claude"; then
-      echo "Warning: $git_root/.env.claude contains unsafe variable assignments. Skipping."
+    if grep -qiE '^\s*(export\s+)?(PATH|LD_PRELOAD|LD_LIBRARY_PATH|DYLD_|HOME|SHELL|USER)=' "$env_dir/.env.claude"; then
+      echo "Warning: $env_dir/.env.claude contains unsafe variable assignments. Skipping."
       return 1
     fi
     set -a
-    source "$git_root/.env.claude"
+    source "$env_dir/.env.claude"
     set +a
   fi
 }
 
-# Auto-load .env.claude when starting claude
+# Every backend-related env var any Claude Code backend below sets. Listed once
+# so the reset is exhaustive — no backend can leak routing/model state into
+# another, and a pane carrying legacy values self-heals on the next call.
+claude_reset_env() {
+  unset \
+    ANTHROPIC_BASE_URL ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN \
+    ANTHROPIC_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL \
+    ANTHROPIC_DEFAULT_OPUS_MODEL_NAME ANTHROPIC_DEFAULT_OPUS_MODEL_SUPPORTED_CAPABILITIES \
+    ANTHROPIC_VERTEX_PROJECT_ID \
+    CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX \
+    CLAUDE_CODE_API_KEY CLAUDE_CODE_DISABLE_LOGIN \
+    CLAUDE_CODE_MODEL CLAUDE_CODE_SUBAGENT_MODEL \
+    CLOUD_ML_REGION ENABLE_TOOL_SEARCH
+}
+
+# 1. The Core Function
 claude() {
+  # Backend is chosen by an explicit per-call flag (the aliases pass --backend=),
+  # never an ambient env var. A value left in a pane therefore can't misroute a
+  # bare `claude`, which always defaults to subscription.
+  local backend=subscription
+  case "$1" in
+    --backend=*) backend="${1#--backend=}"; shift ;;
+  esac
+
+  # Reset every backend var first, then set only what the chosen backend needs.
+  claude_reset_env
+
+  case "$backend" in
+    subscription)
+      echo "🔐 Mode: Anthropic subscription (Claude.ai login)"
+      ;;
+    bedrock)
+      export CLAUDE_CODE_USE_BEDROCK=true
+      export AWS_REGION="us-west-2"
+      export AWS_PROFILE="sanctum"
+      # Pin the `opus` alias to the Bedrock inference-profile ARN. The [1m] suffix
+      # gives Claude Code the real 1M context window (it strips the suffix before
+      # calling Bedrock); _SUPPORTED_CAPABILITIES re-enables effort/thinking that an
+      # opaque ARN can't be pattern-matched to. Selecting the `opus` alias (not the
+      # raw ARN) is what routes through these — a directly-selected ARN bypasses them.
+      export ANTHROPIC_MODEL="opus"
+      export ANTHROPIC_DEFAULT_OPUS_MODEL="${SANCTUM_BEDROCK_OPUS_ARN}[1m]"
+      export ANTHROPIC_DEFAULT_OPUS_MODEL_NAME='Opus 4.8 (Bedrock)'
+      export ANTHROPIC_DEFAULT_OPUS_MODEL_SUPPORTED_CAPABILITIES='effort,xhigh_effort,max_effort,thinking,adaptive_thinking,interleaved_thinking'
+      echo "☁️  Mode: AWS Bedrock $ANTHROPIC_MODEL"
+      ;;
+    vertex)
+      export CLAUDE_CODE_USE_VERTEX=1
+      export CLOUD_ML_REGION=global
+      export ANTHROPIC_VERTEX_PROJECT_ID="claude-code-vertex-493516"
+      export ANTHROPIC_MODEL="claude-opus-4-6"
+      export ANTHROPIC_DEFAULT_OPUS_MODEL="claude-opus-4-6"
+      echo "☁️  Mode: GCP Vertex AI $ANTHROPIC_MODEL"
+      ;;
+    ollama)
+      export ENABLE_TOOL_SEARCH=true
+      export CLAUDE_CODE_DISABLE_LOGIN=true
+      export ANTHROPIC_BASE_URL="http://localhost:1234"
+      export ANTHROPIC_AUTH_TOKEN=lmstudio
+      echo "🚀 Mode: Local Ollama (Qwen 32B)"
+      ;;
+    mlx)
+      export CLAUDE_CODE_DISABLE_LOGIN=true
+      export ANTHROPIC_BASE_URL="http://localhost:7080"
+      export CLAUDE_CODE_API_KEY="mlx"
+      export ANTHROPIC_MODEL="deepseek-r1-70b"
+      export CLAUDE_CODE_MODEL="deepseek-r1-70b"
+      export CLAUDE_CODE_SUBAGENT_MODEL="deepseek-r1-70b"
+      echo "🧠 Mode: Local MLX (DeepSeek 70B)"
+      ;;
+    *)
+      echo "Unknown backend: $backend (expected subscription|bedrock|vertex|ollama|mlx)" >&2
+      return 1
+      ;;
+  esac
+
+  # Now load project-specific envs (Bugsnag, etc.)
   load_claude_env
   local logfire_token
   if command -v op >/dev/null 2>&1; then
@@ -174,12 +263,35 @@ claude() {
     CLAUDE_CODE_ENABLE_TELEMETRY=1 \
     OTEL_EXPORTER_OTLP_HEADERS="Authorization=$logfire_token" \
     OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=local,machine=$(scutil --get LocalHostName 2>/dev/null)" \
-    command claude "$@"
+    command claude --plugin-dir "$HOME/dev/planbuild" "$@"
   else
-    command claude "$@"
+    command claude --plugin-dir "$HOME/dev/planbuild" "$@"
   fi
 }
-ENABLE_TOOL_SEARCH=true
+
+# 2. Simplified Aliases
+alias claude-ollama='claude --backend=ollama'
+alias claude-mlx='claude --backend=mlx'
+alias claude-bedrock='claude --backend=bedrock'
+alias claude-sub='claude --backend=subscription'
+alias gclaude='claude --backend=vertex'
+
+# Load .env.claude from git root for Codex as well
+codex() {
+  load_claude_env
+  command codex "$@"
+}
+
+# Load .env.claude from git root for Antigravity (agy) as well
+agy() {
+  load_claude_env
+  if [ $# -eq 0 ]; then
+    command agy .
+  else
+    command agy "$@"
+  fi
+}
+
 
 # Enable task autocompletion
 if type task &>/dev/null; then
@@ -189,6 +301,22 @@ fi
 # Auto-open tmux when ghostty opens
 if command -v tmux >/dev/null 2>&1; then
   if [ -z "$TMUX" ] && [ -n "$PS1" ]; then
-    tmux attach || tmux new
+    tmux attach || tmux new-session
   fi
+fi
+
+# Added by LM Studio CLI (lms)
+export PATH="$PATH:/Users/craigisrael/.lmstudio/bin"
+# End of LM Studio CLI section
+
+
+# Added by Antigravity CLI installer
+export PATH="/Users/craigisrael/.local/bin:$PATH"
+
+# Hand-written scripts, tracked in the dotfiles repo. Ahead of .local/bin so our
+# own scripts win over anything an installer drops there.
+export PATH="$HOME/bin:$PATH"
+
+if type opencode &>/dev/null; then
+    eval "$(opencode completion --shell zsh)"
 fi

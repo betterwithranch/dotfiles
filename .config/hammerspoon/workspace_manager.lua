@@ -2,30 +2,48 @@ local M = {}
 
 local spaces = require("hs.spaces")
 local helpers = require("workspace_helpers")
+local logger = require("workspace_log")
 
 local workspaces = {}
 local workspaceOrder = {}
 local workspacePath = os.getenv("HOME") .. "/.config/hammerspoon/workspaces/"
 
 local spaceMap = {}
+local menuBar = nil
+local syncTimer = nil
+local spaceWatcher = nil
+local screenWatcher = nil
+local caffeinateWatcher = nil
+local workspaceConfigWatcher = nil
+local caffeinateEventNames = {
+	[hs.caffeinate.watcher.systemWillSleep] = "systemWillSleep",
+	[hs.caffeinate.watcher.systemDidWake] = "systemDidWake",
+	[hs.caffeinate.watcher.screensDidSleep] = "screensDidSleep",
+	[hs.caffeinate.watcher.screensDidWake] = "screensDidWake",
+	[hs.caffeinate.watcher.screensDidLock] = "screensDidLock",
+	[hs.caffeinate.watcher.screensDidUnlock] = "screensDidUnlock",
+	[hs.caffeinate.watcher.sessionDidBecomeActive] = "sessionDidBecomeActive",
+}
 
-local function getWorkspace(name)
-	return workspaces[name]
+local function getWorkspaceForSpace(spaceID)
+	for name, ws in pairs(workspaces) do
+		if spaceMap[ws.spaceIndex] == spaceID then
+			return name, ws
+		end
+	end
+	return nil, nil
 end
 
-local function getWorkspaceSpace(ws)
-	if not ws then
-		return nil
-	end
-
-	return spaceMap[ws.spaceIndex]
+local function refreshEnvironment(reason)
+	M.discoverSpaces(reason)
+	M.loadWorkspaces(reason)
 end
 
 --------------------------------------------------
 -- Discover Spaces
 --------------------------------------------------
 
-function M.discoverSpaces()
+function M.discoverSpaces(reason)
 	local all = spaces.allSpaces()
 	local screen = hs.screen.mainScreen():getUUID()
 	local ordered = all[screen]
@@ -39,13 +57,19 @@ function M.discoverSpaces()
 	for index, spaceID in ipairs(ordered) do
 		spaceMap[index] = spaceID
 	end
+
+	logger.write("spaces_discovered", {
+		reason = reason or "unspecified",
+		screen_uuid = screen,
+		space_count = #ordered,
+	})
 end
 
 --------------------------------------------------
 -- Load workspace configs
 --------------------------------------------------
 
-function M.loadWorkspaces()
+function M.loadWorkspaces(reason)
 	workspaces = {}
 	workspaceOrder = {}
 
@@ -67,90 +91,44 @@ function M.loadWorkspaces()
 	table.sort(workspaceOrder, function(a, b)
 		return (workspaces[a].spaceIndex or 0) < (workspaces[b].spaceIndex or 0)
 	end)
+
+	logger.write("workspaces_loaded", {
+		reason = reason or "unspecified",
+		workspace_count = #workspaceOrder,
+	})
 end
 
 --------------------------------------------------
--- Switch workspace
+-- Reactive workspace sync (triggered by watcher)
 --------------------------------------------------
 
-function M.switchWorkspace(name)
-	local ws = getWorkspace(name)
+local lastSyncedSpace = nil
+
+local function syncWorkspace(trigger)
+	local currentSpace = hs.spaces.focusedSpace()
+
+	if currentSpace == lastSyncedSpace then
+		return
+	end
+
+	lastSyncedSpace = currentSpace
+
+	local name, ws = getWorkspaceForSpace(currentSpace)
 
 	if not ws then
-		print("Workspace not found:", name)
+		logger.write("workspace_sync_skipped_no_mapping", {
+			trigger = trigger or "unspecified",
+			current_space = currentSpace,
+		})
 		return
 	end
 
-	local space = getWorkspaceSpace(ws)
-
-	if not space then
-		print("Space not found for workspace:", name)
-		return
-	end
-
-	hs.alert.show(ws.icon .. " " .. ws.name)
-
-	local function doSwitch()
-		hs.spaces.gotoSpace(space)
-
-		-- Focus a window on the target space
-		hs.timer.doAfter(0.3, function()
-			local spaceWins = hs.spaces.windowsForSpace(space)
-			if not spaceWins then return end
-
-			for _, winID in ipairs(spaceWins) do
-				local win = hs.window.get(winID)
-				if win and win:isVisible() then
-					win:focus()
-					return
-				end
-			end
-		end)
-
-		helpers.ensureWorkspaceApps(ws, space)
-	end
-
-	-- Wait for modifiers to be released before switching,
-	-- otherwise macOS shows Mission Control overview
-	local mods = hs.eventtap.checkKeyboardModifiers()
-	if mods.ctrl or mods.alt or mods.cmd or mods.shift then
-		local tap
-		tap = hs.eventtap.new({ hs.eventtap.event.types.flagsChanged }, function(event)
-			local flags = event:getFlags()
-			if not (flags.ctrl or flags.alt or flags.cmd or flags.shift) then
-				tap:stop()
-				doSwitch()
-			end
-			return false
-		end)
-		tap:start()
-	else
-		doSwitch()
-	end
-end
-
-function M.openChromeWorkspace(name)
-	local ws = getWorkspace(name)
-
-	if not ws then
-		print("Workspace not found:", name)
-		return
-	end
-
-	if not ws.chromeProfile then
-		print("Workspace has no chrome profile:", name)
-		return
-	end
-
-	local space = getWorkspaceSpace(ws)
-
-	if not space then
-		print("Space not found for workspace:", name)
-		return
-	end
-
-	hs.alert.show((ws.icon or "•") .. " " .. ws.name .. " Chrome")
-	helpers.openChromeProfileOnSpace(ws.chromeProfile, space)
+	logger.write("workspace_sync", {
+		trigger = trigger or "unspecified",
+		workspace = name,
+		workspace_icon = ws.icon,
+		workspace_space_index = ws.spaceIndex,
+	})
 end
 
 --------------------------------------------------
@@ -166,98 +144,13 @@ function M.workspaceHealth()
 end
 
 --------------------------------------------------
--- Dynamic hotkeys
+-- Menu bar indicator + reactive watcher
 --------------------------------------------------
-
-function M.bindHotkeys()
-	for name, ws in pairs(workspaces) do
-		if ws.hotkey then
-			hs.hotkey.bind(ws.hotkey.modifiers, ws.hotkey.key, function()
-				M.switchWorkspace(name)
-			end)
-
-			print(
-				"Workspace hotkey: "
-					.. table.concat(ws.hotkey.modifiers, "+")
-					.. "+"
-					.. ws.hotkey.key
-					.. " → "
-					.. ws.name
-			)
-		end
-	end
-
-	------------------------------------------------
-	-- cycling shortcuts
-	------------------------------------------------
-
-	hs.hotkey.bind({ "ctrl" }, "tab", function()
-		M.nextWorkspace()
-	end)
-
-	hs.hotkey.bind({ "ctrl", "shift" }, "tab", function()
-		M.previousWorkspace()
-	end)
-end
-
---------------------------------------------------
--- Next workspace
---------------------------------------------------
-
-function M.nextWorkspace()
-	local currentSpace = hs.spaces.focusedSpace()
-
-	for i, name in ipairs(workspaceOrder) do
-		local ws = workspaces[name]
-
-		if ws and spaceMap[ws.spaceIndex] == currentSpace then
-			local nextIndex = i + 1
-
-			if nextIndex > #workspaceOrder then
-				nextIndex = 1
-			end
-
-			M.switchWorkspace(workspaceOrder[nextIndex])
-
-			return
-		end
-	end
-end
-
---------------------------------------------------
--- Previous workspace
---------------------------------------------------
-
-function M.previousWorkspace()
-	local currentSpace = hs.spaces.focusedSpace()
-
-	for i, name in ipairs(workspaceOrder) do
-		local ws = workspaces[name]
-
-		if ws and spaceMap[ws.spaceIndex] == currentSpace then
-			local prevIndex = i - 1
-
-			if prevIndex < 1 then
-				prevIndex = #workspaceOrder
-			end
-
-			M.switchWorkspace(workspaceOrder[prevIndex])
-
-			return
-		end
-	end
-end
-
---------------------------------------------------
--- Menu bar indicator
---------------------------------------------------
-
-local menuBar = nil
 
 function M.startMenuIndicator()
 	menuBar = hs.menubar.new(true, "A_workspace")
 
-	local function update()
+	local function updateMenuBar()
 		local currentSpace = hs.spaces.focusedSpace()
 
 		for name, ws in pairs(workspaces) do
@@ -270,23 +163,76 @@ function M.startMenuIndicator()
 		menuBar:setTitle("Workspace")
 	end
 
-	update()
+	updateMenuBar()
 
-	local watcher = hs.spaces.watcher.new(function()
-		update()
+	-- Debounced sync: waits 0.4s after last space change before syncing
+	syncTimer = hs.timer.delayed.new(0.4, function()
+		syncWorkspace("space_watcher")
 	end)
 
-	watcher:start()
+	spaceWatcher = hs.spaces.watcher.new(function()
+		updateMenuBar()
+		syncTimer:start()
+	end)
+
+	spaceWatcher:start()
 end
 
 --------------------------------------------------
--- Space refresh (macOS renumbers occasionally)
+-- Event-driven environment refresh
 --------------------------------------------------
 
-function M.startSpaceRefresh()
-	hs.timer.doEvery(60, function()
-		M.discoverSpaces()
+function M.startEnvironmentWatchers()
+	screenWatcher = hs.screen.watcher.new(function()
+		logger.write("screen_changed", {})
+		helpers.resetRuntimeCaches()
+		refreshEnvironment("screen_changed")
 	end)
+
+	screenWatcher:start()
+
+	caffeinateWatcher = hs.caffeinate.watcher.new(function(event)
+		local eventName = caffeinateEventNames[event] or tostring(event)
+		logger.logPowerEvent(eventName)
+
+		if event == hs.caffeinate.watcher.screensDidWake
+			or event == hs.caffeinate.watcher.systemDidWake
+		then
+			helpers.resetRuntimeCaches()
+			refreshEnvironment("caffeinate_" .. eventName)
+			lastSyncedSpace = nil
+		end
+
+		if event == hs.caffeinate.watcher.screensDidUnlock
+			or event == hs.caffeinate.watcher.sessionDidBecomeActive
+		then
+			helpers.resetRuntimeCaches()
+			refreshEnvironment("caffeinate_" .. eventName)
+			lastSyncedSpace = nil
+		end
+
+		if event == hs.caffeinate.watcher.screensDidSleep
+			or event == hs.caffeinate.watcher.systemWillSleep
+			or event == hs.caffeinate.watcher.screensDidLock
+		then
+			helpers.resetRuntimeCaches()
+			lastSyncedSpace = nil
+		end
+	end)
+
+	caffeinateWatcher:start()
+
+	workspaceConfigWatcher = hs.pathwatcher.new(workspacePath, function()
+		logger.write("workspace_config_changed", {})
+		helpers.resetRuntimeCaches()
+		refreshEnvironment("workspace_config_changed")
+		lastSyncedSpace = nil
+		syncTimer:start()
+	end)
+
+	workspaceConfigWatcher:start()
+
+	logger.write("environment_watchers_started", {})
 end
 
 --------------------------------------------------
@@ -343,15 +289,15 @@ end
 --------------------------------------------------
 
 function M.init()
-	M.loadWorkspaces()
+	M.loadWorkspaces("startup")
 
-	M.discoverSpaces()
+	M.discoverSpaces("startup")
 
-	M.bindHotkeys()
+	helpers.startWatchers()
 
 	M.startMenuIndicator()
 
-	M.startSpaceRefresh()
+	M.startEnvironmentWatchers()
 end
 
 return M

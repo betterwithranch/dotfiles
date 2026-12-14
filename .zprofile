@@ -6,3 +6,7 @@ if [ -x /opt/homebrew/bin/brew ]; then
   fi
 fi
 
+
+
+# Added by Antigravity CLI installer
+export PATH="/Users/craigisrael/.local/bin:$PATH"
