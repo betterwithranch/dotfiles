@@ -183,6 +183,7 @@ The `scripts/mac-defaults.sh` and `scripts/menubar.sh` scripts configure:
 - [Pi](https://pi.dev) coding agent, run only in a Docker sandbox (`~/.config/pi/Dockerfile`). Build the image with `pibox-build` (add `--no-cache` to update Pi), then run `pibox` from a repo. Pi sees only that directory; its logins live in the `pi-agent-home` Docker volume, not in this repo. `~/.config/pi/models.json` points Pi at LM Studio and is mounted read-only
 - `claude-local`: Claude Code on a local [LM Studio](https://lmstudio.ai/) model (default `qwen3-coder-next-mlx`, override with `CLAUDE_LOCAL_MODEL`). Its settings, including a 131k auto-compact window to match LM Studio's context length, apply only to that session
 - `claude-rc`: runs `claude remote-control --spawn worktree` so Claude Projects can run local threads in the current repo
+- Claude Code telemetry: the `claude` function in `.zshrc` sends OpenTelemetry traces and metrics to the Logfire `claude-code` project (US region). The exporter settings are in the `env` block of `.claude/settings.json`. The Logfire write token is read with `op read` and passed only to the `claude` process, so other OTel apps never see it. To enable it on a machine, create a 1Password item `claude-logfire-local` in the Personal vault with the write token in its `credential` field (or set `CLAUDE_LOGFIRE_OP_REF` to another `op://` reference). Without a readable item, telemetry stays off. Sessions are tagged with `deployment.environment.name=local` and the machine's hostname
 
 ### Networking
 

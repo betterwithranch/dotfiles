@@ -163,15 +163,6 @@ load_claude_env() {
   fi
 }
 
-# Auto-load .env.claude when starting claude.
-# Also sends OpenTelemetry traces/metrics to the Logfire "claude-code" project.
-# The write token lives in 1Password (never in this repo) and is set for the
-# claude process only, so other OTel apps (e.g. codeguard) never see it.
-# One-time setup: create a 1Password item "claude-logfire-local" in the Personal
-# vault with the Logfire write token in its "credential" field, or point
-# CLAUDE_LOGFIRE_OP_REF at a different op:// reference.
-# Telemetry stays off when op is missing, locked or the item doesn't exist. The
-# non-secret exporter settings live in .claude/settings.json.
 claude() {
   load_claude_env
   local logfire_token
