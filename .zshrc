@@ -163,10 +163,25 @@ load_claude_env() {
   fi
 }
 
-# Auto-load .env.claude when starting claude
+# Auto-load .env.claude when starting claude.
+# Also sends OpenTelemetry traces/metrics to the Logfire "claude-code" project.
+# The write token lives in the macOS Keychain (never in this repo) and is set
+# for the claude process only, so other OTel apps (e.g. codeguard) never see it.
+# One-time setup: security add-generic-password -a "$USER" -s claude-logfire-local -w
+# Telemetry stays off when the Keychain item is missing. The non-secret exporter
+# settings live in .claude/settings.json.
 claude() {
   load_claude_env
-  command claude "$@"
+  local logfire_token
+  logfire_token="$(security find-generic-password -a "$USER" -s claude-logfire-local -w 2>/dev/null)"
+  if [ -n "$logfire_token" ]; then
+    CLAUDE_CODE_ENABLE_TELEMETRY=1 \
+    OTEL_EXPORTER_OTLP_HEADERS="Authorization=$logfire_token" \
+    OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=local,machine=$(scutil --get LocalHostName 2>/dev/null)" \
+    command claude "$@"
+  else
+    command claude "$@"
+  fi
 }
 ENABLE_TOOL_SEARCH=true
 
